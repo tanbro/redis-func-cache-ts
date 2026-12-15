@@ -49,6 +49,13 @@ native type stripping), so CJS `require()` resolving to ESM is a known, accepted
 do not "fix" it by adding a CJS build. Repo URL fields assume `github.com/tanbro/redis-func-cache-ts`;
 correct them if the remote differs. Upstream license is BSD-3-Clause (NOT MIT).
 
+Releases: bump version → `git tag vX.Y.Z` → push. `.github/workflows/release.yml` publishes
+via npm trusted publishing (OIDC, no token). The trusted publisher is **stage-only** (npm's
+recommended security default), so the workflow uses `npm stage publish`, NOT `npm publish`
+(which 403s with "OIDC permission denied"). Releases then sit in npm's review queue
+(`npm stage list` to check) before going public. Prerelease versions get dist-tag `alpha`,
+never `latest`.
+
 ## Porting rules carried over from the Python project
 
 These are hard invariants in the reference implementation — keep them when porting:
