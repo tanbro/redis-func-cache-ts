@@ -1,0 +1,61 @@
+{
+  "name": "redis-func-cache",
+  "version": "0.0.1",
+  "description": "Decorators that cache function results in Redis/Valkey — TypeScript port of redis_func_cache",
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "author": "Liu Xue Yan (tanbro)",
+  "keywords": [
+    "redis",
+    "valkey",
+    "cache",
+    "memoize",
+    "memoization",
+    "decorator",
+    "lru",
+    "lfu",
+    "typescript",
+    "distributed"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanbro/redis-func-cache-ts.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tanbro/redis-func-cache-ts/issues"
+  },
+  "homepage": "https://github.com/tanbro/redis-func-cache-ts#readme",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18.0",
+    "bun": ">=1.2.0"
+  },
+  "scripts": {
+    "prepare": "lefthook install",
+    "typecheck": "bun check",
+    "test": "bun test",
+    "prepublishOnly": "bun check && bun test && publint && attw --pack . --profile esm-only"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.0",
+    "@types/bun": "latest",
+    "lefthook": "^2.3.3",
+    "publint": "^0.3.0"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  }
+}

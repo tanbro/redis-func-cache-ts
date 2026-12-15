@@ -1,0 +1,19 @@
+# Editor defaults — kept consistent with `bun fmt` (2-space indent, double
+# quotes, trailing commas are bun fmt's business; only whitespace lives here).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.md]
+# Two trailing spaces are significant (hard line break).
+trim_trailing_whitespace = false
+
+# YAML forbids tabs; keep spaces explicit.
+[*.{yml,yaml}]
+indent_size = 2

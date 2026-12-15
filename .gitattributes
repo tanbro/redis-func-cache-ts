@@ -1,0 +1,3 @@
+# Normalize line endings: LF in the repository and working tree.
+* text=auto eol=lf
+# Binary assets (add patterns here as they appear, e.g. *.png binary)

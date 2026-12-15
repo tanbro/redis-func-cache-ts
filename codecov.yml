@@ -1,0 +1,20 @@
+# Codecov configuration — mirrors the upstream Python project's setup.
+coverage:
+  status:
+    project:
+      default:
+        # Library in early porting stage: don't fail CI on coverage until
+        # the suite is real; only flag >5pp drops once meaningful.
+        informational: true
+    patch:
+      default:
+        informational: true
+
+comment:
+  layout: "header, diff, files"
+  behavior: default
+
+# Test files and scaffolding are not interesting to measure.
+ignore:
+  - "tests/"
+  - "src/**/*.test.ts"
