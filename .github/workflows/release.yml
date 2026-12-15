@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  # Push a version tag to publish: git tag v0.0.2 && git push origin v0.0.2
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  # npm trusted publishing (OIDC): proves this exact repo+workflow to npm.
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install
+      # Version guard: only publish when package.json version has no tag yet
+      - name: Check version not already published
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "redis-func-cache@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::Version $VERSION is already published"; exit 1
+          fi
+      # Uses OIDC when the package has a trusted publisher configured on
+      # npmjs.com (Settings → Publishing access). Fall back to NPM_TOKEN
+      # secret (an "Automation" granular token) until that is set up.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "latest"
+          registry-url: "https://registry.npmjs.org/"
+      - run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

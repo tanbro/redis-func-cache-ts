@@ -34,6 +34,9 @@
     }
   },
   "sideEffects": false,
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "files": [
     "src",
     "README.md",
