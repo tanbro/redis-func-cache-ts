@@ -45,12 +45,7 @@ export function buildGetArgs(
   hashValue: string,
   options?: OptionsMap,
 ): ScriptArgument[] {
-  return [
-    updateTtl ? "1" : "0",
-    String(ttl),
-    hashValue,
-    encodeOptions(options),
-  ];
+  return [updateTtl ? "1" : "0", String(ttl), hashValue, encodeOptions(options)];
 }
 
 export function buildPutArgs(
@@ -116,9 +111,7 @@ export class GdsfScripts extends Scripts {
     const raw = options?.cost;
     const cost = raw === undefined ? GdsfScripts.DEFAULT_COST : Number(raw);
     if (!Number.isFinite(cost) || cost <= 0) {
-      throw new Error(
-        `cost must be a positive finite number, got ${String(raw)}`,
-      );
+      throw new Error(`cost must be a positive finite number, got ${String(raw)}`);
     }
     return [String(cost)];
   }
@@ -166,8 +159,7 @@ export class LruTrScripts extends Scripts {
   }
 
   override calcExtArgs(options?: OptionsMap): readonly ScriptArgument[] {
-    const raw =
-      options?.reject_p === undefined ? this.rejectP : options.reject_p;
+    const raw = options?.reject_p === undefined ? this.rejectP : options.reject_p;
     const probability = Number(raw);
     if (Number.isNaN(probability) || probability < 0 || probability > 1) {
       throw new Error(`reject_p must be within [0, 1], got ${String(raw)}`);

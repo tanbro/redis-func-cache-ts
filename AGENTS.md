@@ -3,7 +3,8 @@
 `redis-func-cache-ts`: a TypeScript port of the Python library
 [`redis_func_cache`](https://github.com/tanbro/redis_func_cache) — decorators that cache function
 results in Redis/Valkey, with pluggable eviction policies, sync/async functions, and atomic Lua
-get/put scripts. Runtime and toolchain is **Bun** (no Node-specific APIs unless unavoidable).
+get/put scripts. Runtime targets Bun and Node ≥ 22.18; the dev toolchain is Node (Vitest,
+TypeScript 7 native `tsc`, Prettier). Design decisions live in `docs/port-design.md`.
 
 **Reference implementation (read before porting anything): `D:\Develop\redis_func_cache`** — the
 origin Python project, with full architecture docs in its `AGENTS.md`, `CLAUDE.md`, and `docs/`.
@@ -21,29 +22,27 @@ stripping, and bundlers). Source modules mirror the Python package one-to-one: `
 `policies/`, `keying.ts`, `hashing.ts`, `scripts.ts`, `serializers.ts`, `handler.ts`,
 `fingerprint.ts`, `adapters/`, `lua/` (README documents the data layout), `exceptions.ts`,
 `constants.ts`. Each stub file's doc comment carries the invariants for that module — keep
-them when filling in code. Tests live in `tests/` (`bun test`); integration tests will need
-real Redis/Valkey via testcontainers (Python reference: `tests/_containers.py` — standalone
+them when filling in code. Tests live in `tests/` (`npm test` / Vitest); integration tests
+start `redis:alpine` via docker CLI (`tests/_redis_server.ts`, standalone and a three-node
+cluster).
 
-- 3-node cluster per client family).
-
-CI (`.github/workflows/ci.yml`): a Bun job (latest) runs check/fmt/test; a Node matrix
-(22 + latest) proves the TS source imports via native type stripping. Compatibility is
-proven by fresh dependency resolution + runtime matrix, never a lockfile.
+CI (`.github/workflows/ci.yml`): a Node matrix (22 + latest) runs `npm ci`, typecheck, format
+check, tests and coverage; a Bun job installs from `package-lock.json` via `npm ci` and runs
+`scripts/bun-smoke.ts` to prove the TS source imports and executes Lua under Bun.
 
 ## Commands
 
 ```bash
-bun install        # install deps (no bun.lock in git — never use --frozen-lockfile);
-                   # also installs git hooks via the "prepare" script (lefthook)
-bun check          # typecheck (script "typecheck") — run before declaring anything done
-bun fmt            # format (Bun's built-in formatter)
-bun test           # run tests
+npm install        # install deps from package-lock.json; also installs git hooks via "prepare"
+npm run typecheck  # tsc --noEmit (TypeScript 7 native compiler) — run before declaring done
+npm run fmt        # prettier --write .
+npm test           # vitest run (integration tests need docker)
 ```
 
-Git gates ([lefthook.yml](lefthook.yml)): pre-commit = `bun fmt` on staged files +
-`bun check`; pre-push = full `bun test`. Keep pre-commit fast — do not add tests there.
+Git gates ([lefthook.yml](lefthook.yml)): pre-commit = `prettier --write` on staged files +
+`npm run typecheck`; pre-push = full `npm test`. Keep pre-commit fast — do not add tests there.
 
-`bun run prepublishOnly` = check + test + publint + `attw --profile esm-only`. The esm-only
+`npm run prepublishOnly` = typecheck + test + publint + `attw --profile esm-only`. The esm-only
 profile is deliberate: the package is ESM-only TS source (`engines` requires Node ≥ 22.18
 native type stripping), so CJS `require()` resolving to ESM is a known, accepted limitation —
 do not "fix" it by adding a CJS build. Repo URL fields assume `github.com/tanbro/redis-func-cache-ts`;
@@ -84,6 +83,6 @@ These are hard invariants in the reference implementation — keep them when por
 - Dependency floor = oldest verified version; keep the runtime client-library-agnostic (core must
   not depend on a specific Redis client; adapt per client behind the adapter layer, as the Python
   `adapters/` package does).
-- **This repo is a library: `bun.lock` is git-ignored on purpose.** CI must run without
-  `--frozen-lockfile` so tests validate freshly resolved dependency versions; compatibility is
-  guaranteed by version ranges + CI, never by a lockfile.
+- **npm is the canonical dev/test toolchain: `package-lock.json` is tracked and CI uses
+  `npm ci`.** `bun.lock` is git-ignored — Bun is a supported runtime using the npm-installed
+  `node_modules`, so there is no second lockfile to drift.

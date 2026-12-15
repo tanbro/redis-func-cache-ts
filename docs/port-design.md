@@ -1,6 +1,6 @@
 # TypeScript 移植设计
 
-基线是 TS 脚手架 `9af343f` 和 Python 参考实现 `1f53954`。下面记录已经确认的设计决定，开发步骤见 [开发计划](process/port-plan.md)。
+基线是 TS 脚手架 `9af343f` 和 Python 参考实现 `1f53954`。下面记录已经确认的设计决定。
 
 ## 范围
 
@@ -126,4 +126,6 @@ get/put 的 ARGV 协议沿用 Python：`ext_args` 从 `ARGV[7]` 开始，保留�
 
 ## 测试方式
 
-集成测试用测试辅助通过 `Bun.spawn` 调用 docker CLI，起本地已有的 `redis:alpine` 镜像，动态取端口并在结束时清理，不引入 testcontainers。只跟踪最新稳定版，字段 TTL 用最新 Redis 和 Valkey 验证；三节点集群也沿用同一套 docker 调用。CI 继续用 Bun 跑检查和测试，Node 22.18 原生类型剥离和打包器通过打包验证跑一遍 Lua 调用。
+集成测试用测试辅助通过 `node:child_process` 调用 docker CLI，起本地已有的 `redis:alpine` 镜像，动态取端口并在结束时清理，不引入 testcontainers。只跟踪最新稳定版，字段 TTL 用最新 Redis 和 Valkey 验证；三节点集群也沿用同一套 docker 调用。
+
+开发和测试链路用 Node：Vitest 跑测试，TypeScript 7 原生 `tsc` 做类型检查，Prettier 格式化。`package-lock.json` 提交进仓库，CI 用 `npm ci` 安装；`bun.lock` 不提交，Bun 作为受支持的运行时直接使用 npm 装好的 `node_modules`。CI 用 Node 22 和最新版跑类型检查、格式检查、全量测试和覆盖率；另设 Bun job 跑冒烟脚本，验证 Bun 下导入源码并执行 Lua。打包器验证至少用一个打包器把源码打包后实际跑一次 Lua 调用。

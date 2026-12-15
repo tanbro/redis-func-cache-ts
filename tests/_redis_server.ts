@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import type { Subprocess } from "bun";
+import { runProcess, sleep } from "./_process.ts";
 
 export interface RedisServer {
   url: string;
@@ -13,16 +13,7 @@ export interface RedisClusterServer extends RedisServer {
 async function runDocker(
   args: string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(["docker", ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { code, stdout, stderr };
+  return await runProcess("docker", args);
 }
 
 export async function startRedisServer(): Promise<RedisServer> {
@@ -37,9 +28,7 @@ export async function startRedisServer(): Promise<RedisServer> {
   try {
     const portInfo = await runDocker(["port", containerId, "6379/tcp"]);
     if (portInfo.code !== 0) {
-      throw new Error(
-        `docker port failed (${portInfo.code}): ${portInfo.stderr.trim()}`,
-      );
+      throw new Error(`docker port failed (${portInfo.code}): ${portInfo.stderr.trim()}`);
     }
     const firstLine = portInfo.stdout.trim().split(/\r?\n/)[0] ?? "";
     const hostPort = firstLine.slice(firstLine.lastIndexOf(":") + 1);
@@ -62,8 +51,7 @@ async function findFreePort(): Promise<number> {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
-      const port =
-        typeof address === "object" && address !== null ? address.port : 0;
+      const port = typeof address === "object" && address !== null ? address.port : 0;
       server.close(() => resolve(port));
     });
   });
@@ -71,17 +59,10 @@ async function findFreePort(): Promise<number> {
 
 async function allocateClusterPorts(): Promise<[number, number, number]> {
   for (;;) {
-    const ports = [
-      await findFreePort(),
-      await findFreePort(),
-      await findFreePort(),
-    ];
+    const ports = [await findFreePort(), await findFreePort(), await findFreePort()];
     const buses = ports.map((p) => p + 10000);
     const all = [...ports, ...buses];
-    if (
-      new Set(all).size === all.length &&
-      all.every((p) => p > 0 && p < 65536)
-    ) {
+    if (new Set(all).size === all.length && all.every((p) => p > 0 && p < 65536)) {
       return ports as [number, number, number];
     }
   }
@@ -110,9 +91,7 @@ export async function startRedisCluster(): Promise<RedisClusterServer> {
     `${nodeCommands} wait`,
   ]);
   if (run.code !== 0) {
-    throw new Error(
-      `docker run cluster failed (${run.code}): ${run.stderr.trim()}`,
-    );
+    throw new Error(`docker run cluster failed (${run.code}): ${run.stderr.trim()}`);
   }
   const containerId = run.stdout.trim().split(/\r?\n/)[0]!;
   const stop = async () => {
@@ -133,7 +112,7 @@ export async function startRedisCluster(): Promise<RedisClusterServer> {
       if (Date.now() > deadline) {
         throw new Error(`cluster nodes did not start: ${ping.stderr.trim()}`);
       }
-      await Bun.sleep(100);
+      await sleep(100);
     }
     const nodeAddresses = ports.map((port) => `127.0.0.1:${port}`);
     const create = await runDocker([
@@ -148,9 +127,7 @@ export async function startRedisCluster(): Promise<RedisClusterServer> {
       "--cluster-yes",
     ]);
     if (create.code !== 0) {
-      throw new Error(
-        `cluster create failed (${create.code}): ${create.stdout}\n${create.stderr}`,
-      );
+      throw new Error(`cluster create failed (${create.code}): ${create.stdout}\n${create.stderr}`);
     }
     const readyDeadline = Date.now() + 10000;
     for (;;) {
@@ -174,7 +151,7 @@ export async function startRedisCluster(): Promise<RedisClusterServer> {
       if (Date.now() > readyDeadline) {
         throw new Error("cluster did not reach cluster_state:ok on all nodes");
       }
-      await Bun.sleep(100);
+      await sleep(100);
     }
     const nodeUrls = ports.map((port) => `redis://127.0.0.1:${port}`);
     return { url: nodeUrls[0]!, nodeUrls, stop };

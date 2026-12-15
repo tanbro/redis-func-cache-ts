@@ -1,17 +1,17 @@
-# Git hooks — installed via the "prepare" script on `bun install`.
+# Git hooks — installed via the "prepare" script on `npm install` / `bun install`.
 pre-commit:
   commands:
     format:
       # Re-format only staged files; the result is re-staged.
       glob: "*.{ts,tsx,js,mjs,cjs,json,md,yml,yaml}"
-      run: bun fmt {staged_files}
+      run: npx prettier --write {staged_files}
       stage_fixed: true
     typecheck:
       # Project-wide: typecheck cannot be scoped to single files.
-      run: bun check
+      run: npm run typecheck
 
 pre-push:
   commands:
     test:
       # Full suite before pushing; keep pre-commit fast (no tests there).
-      run: bun test
+      run: npm test

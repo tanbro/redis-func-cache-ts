@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import {
   GdsfScripts,
   LruScripts,
@@ -15,24 +15,21 @@ import { VACUUM_SCRIPT } from "../src/lua/vacuum.ts";
 
 describe("ARGV builders", () => {
   it("lays out get args", () => {
-    expect(buildGetArgs(false, 3600, "abc")).toEqual([
-      "0",
-      "3600",
-      "abc",
-      "{}",
-    ]);
-    expect(buildGetArgs(true, 60, "abc", { cost: 2 })).toEqual([
-      "1",
-      "60",
-      "abc",
-      '{"cost":2}',
-    ]);
+    expect(buildGetArgs(false, 3600, "abc")).toEqual(["0", "3600", "abc", "{}"]);
+    expect(buildGetArgs(true, 60, "abc", { cost: 2 })).toEqual(["1", "60", "abc", '{"cost":2}']);
   });
 
   it("puts ext args at ARGV[7] and reserved options last", () => {
-    expect(
-      buildPutArgs(1024, true, 3600, "h", "v", 0, ["mru"], { cost: 2 }),
-    ).toEqual(["1024", "1", "3600", "h", "v", "0", "mru", '{"cost":2}']);
+    expect(buildPutArgs(1024, true, 3600, "h", "v", 0, ["mru"], { cost: 2 })).toEqual([
+      "1024",
+      "1",
+      "3600",
+      "h",
+      "v",
+      "0",
+      "mru",
+      '{"cost":2}',
+    ]);
     expect(buildPutArgs(1024, false, 0, "h", "v", 30)).toEqual([
       "1024",
       "0",

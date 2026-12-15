@@ -22,9 +22,7 @@ export interface NodeRedisClient {
     sha1: string,
     options?: { keys?: string[]; arguments?: (string | Buffer)[] },
   ): Promise<unknown>;
-  scanIterator(options?: {
-    MATCH?: string;
-  }): AsyncIterable<readonly (string | Uint8Array)[]>;
+  scanIterator(options?: { MATCH?: string }): AsyncIterable<readonly (string | Uint8Array)[]>;
   del(keys: string[]): Promise<number>;
   unlink(keys: string[]): Promise<number>;
   zCard(key: string): Promise<number>;
@@ -109,8 +107,6 @@ export class NodeRedisAdapter implements AsyncAdapter {
   }
 }
 
-export function createNodeRedisAdapter(
-  client: NodeRedisClient,
-): NodeRedisAdapter {
+export function createNodeRedisAdapter(client: NodeRedisClient): NodeRedisAdapter {
   return new NodeRedisAdapter(client);
 }

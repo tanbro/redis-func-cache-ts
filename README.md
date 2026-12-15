@@ -8,8 +8,8 @@
 🚧 Work in progress. The async path is implemented: all eviction policies, single /
 multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, plus a
 node-redis adapter. Sync APIs, handlers, optional serializers, extra client adapters and
-class method decorators remain out of the first release; see `docs/port-design.md` for
-the agreed scope and `docs/process/port-plan.md` for the staged plan.
+class method decorators remain out of the first release; see `docs/port-design.md` for the
+agreed scope and design decisions.
 
 The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
 Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
@@ -79,19 +79,19 @@ propagate to the caller.
 
 ## Tooling
 
-This project uses [Bun](https://bun.com) as its runtime and toolchain (created with `bun init`,
-bun v1.4.5).
+Development and tests run on Node.js: Vitest for tests, the native TypeScript 7 `tsc` for type
+checking, and Prettier for formatting. Bun is a supported runtime and gets a smoke run in CI.
 
 ```bash
-bun install        # install dependencies (no lockfile is committed — this is a library)
-bun check          # type check
-bun fmt            # format the code
-bun test           # run tests (integration tests start redis:alpine via docker)
+npm install          # install dependencies from package-lock.json
+npm run typecheck    # type check with tsc
+npm run fmt          # format with Prettier
+npm test             # run tests (integration tests start redis:alpine via docker)
 ```
 
-`bun.lock` is intentionally not tracked in git: as a library, its lockfile only pins the
-dev/test environment; consumers resolve their own dependency tree. CI runs against freshly
-resolved versions to verify compatibility.
+`package-lock.json` is committed to pin the dev/test environment. `bun.lock` is not tracked: Bun
+is a supported runtime and uses the npm-installed `node_modules`, avoiding a second drifting
+lockfile. Library consumers resolve their own dependency tree from `package.json`.
 
 ## License
 

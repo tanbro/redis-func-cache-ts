@@ -17,9 +17,7 @@ export function validateKeyFragment(kind: string, value: string): void {
     throw new Error("name must not be empty");
   }
   const forbidden = [
-    ...new Set(
-      Array.from(value).filter((c) => FORBIDDEN_KEY_CHARS.includes(c)),
-    ),
+    ...new Set(Array.from(value).filter((c) => FORBIDDEN_KEY_CHARS.includes(c))),
   ].sort();
   if (forbidden.length > 0) {
     throw new Error(
@@ -45,11 +43,7 @@ export abstract class Keying {
     yield this.calcKeyPair(prefix, "");
   }
 
-  async purgeAllPairs(
-    adapter: AsyncAdapter,
-    prefix: string,
-    _batchSize = 500,
-  ): Promise<number> {
+  async purgeAllPairs(adapter: AsyncAdapter, prefix: string, _batchSize = 500): Promise<number> {
     const [indexKey, valueKey] = this.calcKeyPair(prefix, "");
     return adapter.unlink(indexKey, valueKey);
   }

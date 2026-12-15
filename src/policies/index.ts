@@ -6,11 +6,7 @@
  * presets are pre-composed shareable singletons. Never copy or bind a policy.
  */
 
-import {
-  normalizeValueReply,
-  type AsyncAdapter,
-  type KeyName,
-} from "../adapters/index.ts";
+import { normalizeValueReply, type AsyncAdapter, type KeyName } from "../adapters/index.ts";
 import { JsonHasher, type Hasher } from "../hashing.ts";
 import {
   ClusterMultipleKeying,
@@ -114,12 +110,7 @@ export class Policy {
     const reply = await adapter.runScript(
       this.scripts.getScriptText,
       located.keys,
-      buildGetArgs(
-        options.updateTtl,
-        options.ttl,
-        located.hashValue,
-        options.options,
-      ),
+      buildGetArgs(options.updateTtl, options.ttl, located.hashValue, options.options),
     );
     return normalizeValueReply(reply);
   }
@@ -149,10 +140,7 @@ export class Policy {
     );
   }
 
-  iterateKeyPairs(
-    adapter: AsyncAdapter,
-    prefix: string,
-  ): AsyncIterable<[KeyName, KeyName]> {
+  iterateKeyPairs(adapter: AsyncAdapter, prefix: string): AsyncIterable<[KeyName, KeyName]> {
     return this.keying.iterateKeyPairs(adapter, prefix);
   }
 
@@ -167,11 +155,7 @@ export class Policy {
     return total;
   }
 
-  async purge(
-    adapter: AsyncAdapter,
-    prefix: string,
-    batchSize = 500,
-  ): Promise<number> {
+  async purge(adapter: AsyncAdapter, prefix: string, batchSize = 500): Promise<number> {
     return this.keying.purgeAllPairs(adapter, prefix, batchSize);
   }
 
@@ -196,109 +180,58 @@ export class Policy {
     }
   }
 
-  async vacuum(
-    adapter: AsyncAdapter,
-    prefix: string,
-    batchSize = 500,
-  ): Promise<number> {
+  async vacuum(adapter: AsyncAdapter, prefix: string, batchSize = 500): Promise<number> {
     let removed = 0;
-    for await (const [indexKey, valueKey] of this.iterateKeyPairs(
-      adapter,
-      prefix,
-    )) {
-      removed += await this.vacuumOnePair(
-        adapter,
-        indexKey,
-        valueKey,
-        batchSize,
-      );
+    for await (const [indexKey, valueKey] of this.iterateKeyPairs(adapter, prefix)) {
+      removed += await this.vacuumOnePair(adapter, indexKey, valueKey, batchSize);
     }
     return removed;
   }
 }
 
-function presets(
-  baseKey: string,
-  scripts: Scripts,
-): [Policy, Policy, Policy, Policy] {
+function presets(baseKey: string, scripts: Scripts): [Policy, Policy, Policy, Policy] {
   return [
     new Policy(new SingleKeying(baseKey), new JsonHasher(), scripts),
     new Policy(new MultipleKeying(`${baseKey}-m`), new JsonHasher(), scripts),
-    new Policy(
-      new ClusterSingleKeying(`${baseKey}-c`),
-      new JsonHasher(),
-      scripts,
-    ),
-    new Policy(
-      new ClusterMultipleKeying(`${baseKey}-cm`),
-      new JsonHasher(),
-      scripts,
-    ),
+    new Policy(new ClusterSingleKeying(`${baseKey}-c`), new JsonHasher(), scripts),
+    new Policy(new ClusterMultipleKeying(`${baseKey}-cm`), new JsonHasher(), scripts),
   ];
 }
 
-export const [
-  lruPolicy,
-  lruMultiplePolicy,
-  lruClusterPolicy,
-  lruClusterMultiplePolicy,
-] = presets("lru", new LruScripts());
+export const [lruPolicy, lruMultiplePolicy, lruClusterPolicy, lruClusterMultiplePolicy] = presets(
+  "lru",
+  new LruScripts(),
+);
 
-export const [
-  lruTPolicy,
-  lruTMultiplePolicy,
-  lruTClusterPolicy,
-  lruTClusterMultiplePolicy,
-] = presets("lru_t", new LruTScripts());
+export const [lruTPolicy, lruTMultiplePolicy, lruTClusterPolicy, lruTClusterMultiplePolicy] =
+  presets("lru_t", new LruTScripts());
 
-export const [
-  lruTrPolicy,
-  lruTrMultiplePolicy,
-  lruTrClusterPolicy,
-  lruTrClusterMultiplePolicy,
-] = presets("lru_tr", new LruTrScripts());
+export const [lruTrPolicy, lruTrMultiplePolicy, lruTrClusterPolicy, lruTrClusterMultiplePolicy] =
+  presets("lru_tr", new LruTrScripts());
 
-export const [
-  lfuPolicy,
-  lfuMultiplePolicy,
-  lfuClusterPolicy,
-  lfuClusterMultiplePolicy,
-] = presets("lfu", new LfuScripts());
+export const [lfuPolicy, lfuMultiplePolicy, lfuClusterPolicy, lfuClusterMultiplePolicy] = presets(
+  "lfu",
+  new LfuScripts(),
+);
 
-export const [
-  fifoPolicy,
-  fifoMultiplePolicy,
-  fifoClusterPolicy,
-  fifoClusterMultiplePolicy,
-] = presets("fifo", new FifoScripts());
+export const [fifoPolicy, fifoMultiplePolicy, fifoClusterPolicy, fifoClusterMultiplePolicy] =
+  presets("fifo", new FifoScripts());
 
-export const [
-  fifoTPolicy,
-  fifoTMultiplePolicy,
-  fifoTClusterPolicy,
-  fifoTClusterMultiplePolicy,
-] = presets("fifo_t", new FifoTScripts());
+export const [fifoTPolicy, fifoTMultiplePolicy, fifoTClusterPolicy, fifoTClusterMultiplePolicy] =
+  presets("fifo_t", new FifoTScripts());
 
-export const [
-  mruPolicy,
-  mruMultiplePolicy,
-  mruClusterPolicy,
-  mruClusterMultiplePolicy,
-] = presets("mru", new MruScripts());
+export const [mruPolicy, mruMultiplePolicy, mruClusterPolicy, mruClusterMultiplePolicy] = presets(
+  "mru",
+  new MruScripts(),
+);
 
-export const [
-  rrPolicy,
-  rrMultiplePolicy,
-  rrClusterPolicy,
-  rrClusterMultiplePolicy,
-] = presets("rr", new RrScripts());
+export const [rrPolicy, rrMultiplePolicy, rrClusterPolicy, rrClusterMultiplePolicy] = presets(
+  "rr",
+  new RrScripts(),
+);
 
-export const [
-  gdsfPolicy,
-  gdsfMultiplePolicy,
-  gdsfClusterPolicy,
-  gdsfClusterMultiplePolicy,
-] = presets("gdsf", new GdsfScripts());
+export const [gdsfPolicy, gdsfMultiplePolicy, gdsfClusterPolicy, gdsfClusterMultiplePolicy] =
+  presets("gdsf", new GdsfScripts());
 
 export const [
   hyperbolicPolicy,

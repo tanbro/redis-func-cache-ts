@@ -3,8 +3,7 @@
  *
  * TypeScript port of the Python library `redis_func_cache`
  * (https://github.com/tanbro/redis_func_cache). Design decisions live in
- * `docs/port-design.md`; the development plan lives in
- * `docs/process/port-plan.md`.
+ * `docs/port-design.md`.
  */
 
 export {
@@ -100,12 +99,7 @@ export {
   type ScriptArgument,
   type ScriptText,
 } from "./scripts.ts";
-export {
-  encodedToBytes,
-  jsonSerializer,
-  type Encoded,
-  type Serializer,
-} from "./serializers.ts";
+export { encodedToBytes, jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
 export {
   FuncCache,
   type FuncCacheOptions,

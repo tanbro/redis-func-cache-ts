@@ -1,16 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { createClient } from "redis";
-import {
-  FuncCache,
-  lruMultiplePolicy,
-  type FuncCacheOptions,
-} from "../src/index.ts";
-import {
-  createNodeRedisAdapter,
-  type NodeRedisAdapter,
-} from "../src/adapters/node-redis.ts";
+import { FuncCache, lruMultiplePolicy, type FuncCacheOptions } from "../src/index.ts";
+import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisServer, type RedisServer } from "./_redis_server.ts";
+import { runProcess, sleep } from "./_process.ts";
 
 describe("integration: standalone redis with node-redis adapter", () => {
   let server: RedisServer;
@@ -93,27 +87,16 @@ describe("integration: standalone redis with node-redis adapter", () => {
     });
     expect(await wrapped(arg)).toEqual({ from: "parent", value: arg });
 
-    const childPath = fileURLToPath(
-      new URL("./helpers/cross_process_child.ts", import.meta.url),
-    );
-    const proc = Bun.spawn(
-      [
-        process.execPath,
-        childPath,
-        server.url,
-        cache.prefix,
-        name,
-        JSON.stringify(arg),
-      ],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
+    const childPath = fileURLToPath(new URL("./helpers/cross_process_child.ts", import.meta.url));
+    const proc = await runProcess(process.execPath, [
+      childPath,
+      server.url,
+      cache.prefix,
+      name,
+      JSON.stringify(arg),
     ]);
-    expect(code, stderr).toBe(0);
-    const output = JSON.parse(stdout.trim()) as {
+    expect(proc.code, proc.stderr).toBe(0);
+    const output = JSON.parse(proc.stdout.trim()) as {
       result: unknown;
       executed: boolean;
     };
@@ -148,7 +131,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
     expect(await short.getSize()).toBe(1);
     const deadline = Date.now() + 5000;
     while ((await short.getSize()) !== 0 && Date.now() < deadline) {
-      await Bun.sleep(100);
+      await sleep(100);
     }
     expect(await short.getSize()).toBe(0);
     expect(await wrapped(9)).toBe(9);
@@ -243,7 +226,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
     expect(await cache.getSize()).toBe(1);
     const deadline = Date.now() + 5000;
     while ((await client.hLen(valueKey)) > 0 && Date.now() < deadline) {
-      await Bun.sleep(100);
+      await sleep(100);
     }
     expect(await client.hLen(valueKey)).toBe(0);
     expect(await cache.getSize()).toBe(1);

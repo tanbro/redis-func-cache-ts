@@ -23,12 +23,7 @@ export interface JsonHasherOptions {
   digest?: DigestEncoding;
 }
 
-const HASH_ALGORITHMS: readonly HashAlgorithm[] = [
-  "md5",
-  "sha1",
-  "sha256",
-  "sha512",
-];
+const HASH_ALGORITHMS: readonly HashAlgorithm[] = ["md5", "sha1", "sha256", "sha512"];
 
 export function encodeJsonArgs(args: readonly unknown[]): string {
   const encoded = JSON.stringify(args);
@@ -49,14 +44,10 @@ export function validateExcludes(excludes: Excludes): void {
     for (const segment of path) {
       if (typeof segment === "number") {
         if (!Number.isInteger(segment) || segment < 0) {
-          throw new TypeError(
-            "exclude path index must be a non-negative integer",
-          );
+          throw new TypeError("exclude path index must be a non-negative integer");
         }
       } else if (typeof segment !== "string") {
-        throw new TypeError(
-          "exclude path segments must be strings or non-negative integers",
-        );
+        throw new TypeError("exclude path segments must be strings or non-negative integers");
       }
     }
   }
@@ -104,16 +95,11 @@ function filterValue(value: unknown, paths: readonly ExcludePath[]): unknown {
     const keys = Object.keys(source);
     const relevant = keys.some((key) => remove.has(key) || children.has(key));
     if (!relevant) return value;
-    const out = Object.create(Object.getPrototypeOf(value)) as Record<
-      string,
-      unknown
-    >;
+    const out = Object.create(Object.getPrototypeOf(value)) as Record<string, unknown>;
     for (const key of keys) {
       if (remove.has(key)) continue;
       const childPaths = children.get(key);
-      out[key] = childPaths
-        ? filterValue(source[key], childPaths)
-        : source[key];
+      out[key] = childPaths ? filterValue(source[key], childPaths) : source[key];
     }
     return out;
   }
@@ -121,10 +107,7 @@ function filterValue(value: unknown, paths: readonly ExcludePath[]): unknown {
   return value;
 }
 
-export function applyExcludes(
-  args: readonly unknown[],
-  excludes?: Excludes,
-): readonly unknown[] {
+export function applyExcludes(args: readonly unknown[], excludes?: Excludes): readonly unknown[] {
   if (!excludes || excludes.length === 0) return args;
   return filterValue(args, excludes) as readonly unknown[];
 }
@@ -140,9 +123,7 @@ export class JsonHasher implements Hasher {
       throw new TypeError(`Unsupported hash algorithm: ${String(algorithm)}`);
     }
     if (digestEncoding !== "hex" && digestEncoding !== "base64") {
-      throw new TypeError(
-        `Unsupported digest encoding: ${String(digestEncoding)}`,
-      );
+      throw new TypeError(`Unsupported digest encoding: ${String(digestEncoding)}`);
     }
     this.algorithm = algorithm;
     this.digestEncoding = digestEncoding;

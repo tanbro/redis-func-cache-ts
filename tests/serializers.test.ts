@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { encodedToBytes, jsonSerializer } from "../src/serializers.ts";
 
 const encoder = new TextEncoder();
@@ -30,16 +30,12 @@ describe("jsonSerializer", () => {
   });
 
   it("propagates invalid JSON decode errors", () => {
-    expect(() => jsonSerializer.deserialize(encoder.encode("{bad"))).toThrow(
-      SyntaxError,
-    );
+    expect(() => jsonSerializer.deserialize(encoder.encode("{bad"))).toThrow(SyntaxError);
   });
 
   it("deserializes UTF-8 text from bytes", () => {
     const bytes = encoder.encode(JSON.stringify({ text: "缓存" }));
     expect(jsonSerializer.deserialize(bytes)).toEqual({ text: "缓存" });
-    expect(decoder.decode(encodedToBytes(jsonSerializer.serialize("值")))).toBe(
-      '"值"',
-    );
+    expect(decoder.decode(encodedToBytes(jsonSerializer.serialize("值")))).toBe('"值"');
   });
 });

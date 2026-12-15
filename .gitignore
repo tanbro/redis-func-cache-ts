@@ -15,8 +15,9 @@ bower_components/
 !.yarn/versions
 .pnp.*
 .yarn-integrity
-# This is a library: lockfiles are not tracked (see AGENTS.md);
-# applications consuming it pin their own dependency tree.
+# npm is the canonical dev/test toolchain, so package-lock.json is tracked.
+# bun.lock is not tracked: Bun is a supported runtime that can use the
+# npm-installed node_modules, and keeping a second lockfile would drift.
 /bun.lock
 
 # Bun

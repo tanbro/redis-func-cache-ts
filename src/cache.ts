@@ -13,11 +13,7 @@ import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
 import { validateKeyFragment } from "./keying.ts";
 import { Policy, lruTPolicy, type Located } from "./policies/index.ts";
 import { encodeOptions, type OptionsMap } from "./scripts.ts";
-import {
-  jsonSerializer,
-  type Encoded,
-  type Serializer,
-} from "./serializers.ts";
+import { jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
 
 export interface FuncCacheOptions {
   adapter: AsyncAdapter;
@@ -44,13 +40,7 @@ export type WrappedFunction<F extends (...args: any[]) => any> = (
   ...args: Parameters<F>
 ) => Promise<Awaited<ReturnType<F>>>;
 
-const RESERVED_OPTION_KEYS = new Set([
-  "serializer",
-  "excludes",
-  "ttl",
-  "updateTtl",
-  "writeOnly",
-]);
+const RESERVED_OPTION_KEYS = new Set(["serializer", "excludes", "ttl", "updateTtl", "writeOnly"]);
 
 function validatePositiveInt(kind: string, value: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -76,9 +66,7 @@ function validateSerializer(serializer: Serializer): Serializer {
     typeof serializer.serialize !== "function" ||
     typeof serializer.deserialize !== "function"
   ) {
-    throw new TypeError(
-      "serializer must provide serialize() and deserialize()",
-    );
+    throw new TypeError("serializer must provide serialize() and deserialize()");
   }
   return serializer;
 }
@@ -202,21 +190,14 @@ export class FuncCache {
     if (typeof fn !== "function") {
       throw new TypeError("fn must be a function");
     }
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
       throw new TypeError("options must be an object");
     }
     if (options.excludes !== undefined) validateExcludes(options.excludes);
-    if (options.serializer !== undefined)
-      validateSerializer(options.serializer);
+    if (options.serializer !== undefined) validateSerializer(options.serializer);
     const fieldTtl = validateFieldTtl(options.ttl);
-    if (options.updateTtl !== undefined)
-      validateBoolean("updateTtl", options.updateTtl);
-    if (options.writeOnly !== undefined)
-      validateBoolean("writeOnly", options.writeOnly);
+    if (options.updateTtl !== undefined) validateBoolean("updateTtl", options.updateTtl);
+    if (options.writeOnly !== undefined) validateBoolean("writeOnly", options.writeOnly);
 
     const excludes = options.excludes;
     const serializer = options.serializer;
@@ -248,9 +229,7 @@ export class FuncCache {
         }
       }
 
-      const result = (await Reflect.apply(fn, this, args)) as Awaited<
-        ReturnType<F>
-      >;
+      const result = (await Reflect.apply(fn, this, args)) as Awaited<ReturnType<F>>;
       const encoded = effectiveSerializer.serialize(result);
       encodeOptions(policyOptions);
       cache.policy.scripts.calcExtArgs(policyOptions);

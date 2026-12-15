@@ -6,47 +6,39 @@ on:
   pull_request:
 
 jobs:
-  bun:
+  node:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        bun: ["latest"]
+        # Oldest supported LTS (matches "engines" floor) + current latest.
+        node: ["22", "latest"]
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: ${{ matrix.bun }}
-      # No --frozen-lockfile: this is a library, bun.lock is not committed.
-      # Testing freshly resolved versions IS the compatibility check.
-      - run: bun install
-      - run: bun check
-      - run: bun fmt --check
-      # LCOV for Codecov; text summary for humans in the job log.
-      - run: bun test --coverage --coverage-reporter=lcov --coverage-reporter=text
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run fmt:check
+      - run: npm test -- --coverage
       - uses: codecov/codecov-action@v5
+        if: matrix.node == '22'
         with:
           files: coverage/lcov.info
           # Tokenless works for public repos; set CODECOV_TOKEN secret when private.
           fail_ci_if_error: false
 
-  node:
-    # Prove the published TS source actually imports under Node's
-    # native type stripping — no build step, same as consumers get it.
+  bun:
+    # Prove the published TS source also runs and executes Lua under Bun.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      # Oldest supported LTS (matches "engines" floor) + current latest.
-      matrix:
-        node: ["22", "latest"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - run: bun install
-      - run: bun check
-      - run: node --eval "import('./src/index.ts').then(() => console.log('ok'))"
+      - run: npm ci --no-audit --no-fund
+      - run: bun scripts/bun-smoke.ts

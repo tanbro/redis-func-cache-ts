@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import {
   ClusterMultipleKeying,
   ClusterSingleKeying,
@@ -11,9 +11,10 @@ import { FakeAdapter } from "./_fake_adapter.ts";
 describe("SingleKeying", () => {
   it("uses prefix + key for the shared pair and ignores the call name", () => {
     const keying = new SingleKeying("lru");
-    expect(keying.calcKeyPair("func-cache:", "catalog:get-product:v1")).toEqual(
-      ["func-cache:lru:0", "func-cache:lru:1"],
-    );
+    expect(keying.calcKeyPair("func-cache:", "catalog:get-product:v1")).toEqual([
+      "func-cache:lru:0",
+      "func-cache:lru:1",
+    ]);
     expect(keying.calcKeyPair("func-cache:", "other")).toEqual([
       "func-cache:lru:0",
       "func-cache:lru:1",
@@ -30,18 +31,13 @@ describe("SingleKeying", () => {
 
 describe("other keying variants", () => {
   it("cluster variants put a hash tag around the variable part", () => {
-    expect(
-      new ClusterSingleKeying("lru-c").calcKeyPair("func-cache:", "any"),
-    ).toEqual(["func-cache:{lru-c}:0", "func-cache:{lru-c}:1"]);
-    expect(
-      new ClusterMultipleKeying("lru-cm").calcKeyPair(
-        "func-cache:",
-        "catalog:get:v1",
-      ),
-    ).toEqual([
-      "func-cache:lru-cm:{catalog:get:v1}:0",
-      "func-cache:lru-cm:{catalog:get:v1}:1",
+    expect(new ClusterSingleKeying("lru-c").calcKeyPair("func-cache:", "any")).toEqual([
+      "func-cache:{lru-c}:0",
+      "func-cache:{lru-c}:1",
     ]);
+    expect(
+      new ClusterMultipleKeying("lru-cm").calcKeyPair("func-cache:", "catalog:get:v1"),
+    ).toEqual(["func-cache:lru-cm:{catalog:get:v1}:0", "func-cache:lru-cm:{catalog:get:v1}:1"]);
   });
 
   it("multiple keying derives one pair per name", () => {

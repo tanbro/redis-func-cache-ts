@@ -38,16 +38,11 @@ export class FakeAdapter implements AsyncAdapter {
       if (this.failWrite) throw new Error("write boom");
       const hash = String(args[3]);
       const value = args[4]!;
-      this.entries.set(
-        `${this.entryPrefix(keys[0]!)}${hash}`,
-        encodedToBytes(value),
-      );
+      this.entries.set(`${this.entryPrefix(keys[0]!)}${hash}`, encodedToBytes(value));
       return 0;
     }
     if (script === VACUUM_SCRIPT) {
-      return this.vacuumReplies.length > 0
-        ? this.vacuumReplies.shift()
-        : ["0", 0];
+      return this.vacuumReplies.length > 0 ? this.vacuumReplies.shift() : ["0", 0];
     }
     throw new Error("unexpected script");
   }

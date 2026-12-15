@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "redis";
 import {
   FuncCache,
@@ -13,11 +13,9 @@ import {
   rrPolicy,
   type FuncCacheOptions,
 } from "../src/index.ts";
-import {
-  createNodeRedisAdapter,
-  type NodeRedisAdapter,
-} from "../src/adapters/node-redis.ts";
+import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisServer, type RedisServer } from "./_redis_server.ts";
+import { sleep } from "./_process.ts";
 
 describe("integration: eviction policies", () => {
   let server: RedisServer;
@@ -154,11 +152,11 @@ describe("integration: eviction policies", () => {
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("lru-t", countingFn(runs));
     await wrapped(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(2);
-    await Bun.sleep(5);
+    await sleep(5);
     expect(await wrapped(1)).toBe(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(3);
     expect(await wrapped(1)).toBe(1);
     expect(runs.get(1)).toBe(1);
@@ -171,11 +169,11 @@ describe("integration: eviction policies", () => {
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("fifo-t", countingFn(runs));
     await wrapped(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(2);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(3);
     expect(await wrapped(2)).toBe(2);
     expect(runs.get(2)).toBe(1);
@@ -208,11 +206,11 @@ describe("integration: eviction policies", () => {
       reject_p: 0,
     });
     await wrapped(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(2);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(1);
-    await Bun.sleep(5);
+    await sleep(5);
     await wrapped(3);
     expect(await wrapped(1)).toBe(1);
     expect(counts.get(1)).toBe(1);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { FakeAdapter } from "./_fake_adapter.ts";
 import { LRU_GET_SCRIPT } from "../src/lua/lru_get.ts";
 import { VACUUM_SCRIPT } from "../src/lua/vacuum.ts";
@@ -10,14 +10,9 @@ import { LruScripts, type ScriptArgument } from "../src/scripts.ts";
 describe("Policy", () => {
   it("locates key pair and hash once from prefix, name and args", () => {
     const policy = lruPolicy;
-    const located = policy.locate("func-cache:", "catalog:get:v1", [
-      1,
-      { a: 2 },
-    ]);
+    const located = policy.locate("func-cache:", "catalog:get:v1", [1, { a: 2 }]);
     expect(located.keys).toEqual(["func-cache:lru:0", "func-cache:lru:1"]);
-    expect(located.hashValue).toBe(
-      new JsonHasher().calcHash("catalog:get:v1", [1, { a: 2 }]),
-    );
+    expect(located.hashValue).toBe(new JsonHasher().calcHash("catalog:get:v1", [1, { a: 2 }]));
   });
 
   it("puts and gets through the adapter with the expected ARGV layout", async () => {
@@ -51,12 +46,7 @@ describe("Policy", () => {
     });
     expect(hit).not.toBeNull();
     expect(new TextDecoder().decode(hit!)).toBe('{"answer":42}');
-    expect(adapter.calls[1]!.args).toEqual([
-      "0",
-      "60",
-      located.hashValue,
-      '{"cost":2}',
-    ]);
+    expect(adapter.calls[1]!.args).toEqual(["0", "60", located.hashValue, '{"cost":2}']);
     const miss = await policy.get(adapter, "p:", "fn", [43], {
       updateTtl: true,
       ttl: 60,
@@ -71,11 +61,7 @@ describe("Policy", () => {
       }
     }
     const adapter = new FakeAdapter();
-    const policy = new Policy(
-      new SingleKeying("x"),
-      new JsonHasher(),
-      new ExtScripts(),
-    );
+    const policy = new Policy(new SingleKeying("x"), new JsonHasher(), new ExtScripts());
     await policy.put(adapter, "p:", "fn", [1], {
       value: "v",
       maxsize: 5,
@@ -110,9 +96,7 @@ describe("Policy", () => {
       ["7", 1],
       ["0", 2],
     ];
-    const vacuumCallsBefore = adapter.calls.filter(
-      (c) => c.script === VACUUM_SCRIPT,
-    ).length;
+    const vacuumCallsBefore = adapter.calls.filter((c) => c.script === VACUUM_SCRIPT).length;
     expect(await policy.vacuum(adapter, "p:")).toBe(3);
     const vacuumCalls = adapter.calls
       .filter((c) => c.script === VACUUM_SCRIPT)

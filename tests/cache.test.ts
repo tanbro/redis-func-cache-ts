@@ -1,12 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { FakeAdapter } from "./_fake_adapter.ts";
 import { FuncCache } from "../src/cache.ts";
 import { jsonSerializer, type Serializer } from "../src/serializers.ts";
-import {
-  DEFAULT_MAXSIZE,
-  DEFAULT_PREFIX,
-  DEFAULT_TTL,
-} from "../src/constants.ts";
+import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "../src/constants.ts";
 import { lruPolicy, lruTPolicy } from "../src/policies/index.ts";
 
 function makeCache(
@@ -25,9 +21,7 @@ describe("FuncCache construction and validation", () => {
     expect(cache.updateTtl).toBe(true);
     expect(cache.ignoreBackendErrors).toBe(false);
     expect(cache.serializer).toBe(jsonSerializer);
-    expect(new FuncCache({ adapter: new FakeAdapter() }).policy).toBe(
-      lruTPolicy,
-    );
+    expect(new FuncCache({ adapter: new FakeAdapter() }).policy).toBe(lruTPolicy);
     cache.maxsize = 5;
     cache.ttl = 10;
     cache.updateTtl = false;
@@ -46,22 +40,12 @@ describe("FuncCache construction and validation", () => {
     expect(() => makeCache(undefined, { maxsize: 0 })).toThrow(Error);
     expect(() => makeCache(undefined, { maxsize: -1 })).toThrow(Error);
     expect(() => makeCache(undefined, { ttl: 0 })).toThrow(Error);
-    expect(() => makeCache(undefined, { ttl: "60" as never })).toThrow(
-      TypeError,
-    );
-    expect(() => makeCache(undefined, { updateTtl: "yes" as never })).toThrow(
-      TypeError,
-    );
-    expect(() =>
-      makeCache(undefined, { ignoreBackendErrors: 1 as never }),
-    ).toThrow(TypeError);
+    expect(() => makeCache(undefined, { ttl: "60" as never })).toThrow(TypeError);
+    expect(() => makeCache(undefined, { updateTtl: "yes" as never })).toThrow(TypeError);
+    expect(() => makeCache(undefined, { ignoreBackendErrors: 1 as never })).toThrow(TypeError);
     expect(() => makeCache(undefined, { prefix: "bad*" })).toThrow(Error);
-    expect(() => makeCache(undefined, { policy: {} as never })).toThrow(
-      TypeError,
-    );
-    expect(() => makeCache(undefined, { serializer: {} as never })).toThrow(
-      TypeError,
-    );
+    expect(() => makeCache(undefined, { policy: {} as never })).toThrow(TypeError);
+    expect(() => makeCache(undefined, { serializer: {} as never })).toThrow(TypeError);
   });
 
   it("validates wrap arguments at wrap time", () => {
@@ -71,20 +55,12 @@ describe("FuncCache construction and validation", () => {
     expect(() => cache.wrap("bad{name}", fn)).toThrow(Error);
     expect(() => cache.wrap("ok", null as never)).toThrow(TypeError);
     expect(() => cache.wrap("ok", fn, null as never)).toThrow(TypeError);
-    expect(() => cache.wrap("ok", fn, { excludes: [[]] as never })).toThrow(
-      TypeError,
-    );
+    expect(() => cache.wrap("ok", fn, { excludes: [[]] as never })).toThrow(TypeError);
     expect(() => cache.wrap("ok", fn, { ttl: -1 })).toThrow(Error);
     expect(() => cache.wrap("ok", fn, { ttl: 1.5 })).toThrow(Error);
-    expect(() => cache.wrap("ok", fn, { updateTtl: "x" as never })).toThrow(
-      TypeError,
-    );
-    expect(() => cache.wrap("ok", fn, { writeOnly: 1 as never })).toThrow(
-      TypeError,
-    );
-    expect(() => cache.wrap("ok", fn, { serializer: {} as never })).toThrow(
-      TypeError,
-    );
+    expect(() => cache.wrap("ok", fn, { updateTtl: "x" as never })).toThrow(TypeError);
+    expect(() => cache.wrap("ok", fn, { writeOnly: 1 as never })).toThrow(TypeError);
+    expect(() => cache.wrap("ok", fn, { serializer: {} as never })).toThrow(TypeError);
   });
 });
 
@@ -128,12 +104,9 @@ describe("FuncCache.wrap", () => {
 
   it("preserves the receiver on a cache miss", async () => {
     const cache = makeCache();
-    const wrapped = cache.wrap(
-      "receiver",
-      function (this: { factor: number }, x: number) {
-        return this.factor * x;
-      },
-    );
+    const wrapped = cache.wrap("receiver", function (this: { factor: number }, x: number) {
+      return this.factor * x;
+    });
     const receiver = { factor: 3 };
     expect(await wrapped.call(receiver, 4)).toBe(12);
   });
@@ -281,13 +254,10 @@ describe("FuncCache.wrap", () => {
       adapter.failRead = true;
       adapter.failWrite = true;
       const ignoring = makeCache(adapter, { ignoreBackendErrors: true });
-      const wrappedIgnoring = ignoring.wrap(
-        "backend-ignore",
-        async (x: number) => {
-          calls += 1;
-          return x + 100;
-        },
-      );
+      const wrappedIgnoring = ignoring.wrap("backend-ignore", async (x: number) => {
+        calls += 1;
+        return x + 100;
+      });
       expect(await wrappedIgnoring(1)).toBe(101);
       expect(errors.length).toBe(2);
     } finally {

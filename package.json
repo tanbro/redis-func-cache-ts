@@ -52,20 +52,25 @@
   },
   "scripts": {
     "prepare": "lefthook install",
-    "typecheck": "bun check",
-    "test": "bun test",
-    "prepublishOnly": "bun check && bun test && publint && attw --pack . --profile esm-only"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fmt": "prettier --write .",
+    "fmt:check": "prettier --check .",
+    "prepublishOnly": "npm run typecheck && npm test && publint && attw --pack . --profile esm-only"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.0",
-    "@types/bun": "latest",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "lefthook": "^2.3.3",
+    "prettier": "^3.10.3",
     "publint": "^0.3.0",
-    "redis": "^6.4.0"
+    "redis": "^6.4.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
-    "redis": "^6.4.0",
-    "typescript": "^7"
+    "redis": "^6.4.0"
   },
   "peerDependenciesMeta": {
     "redis": {

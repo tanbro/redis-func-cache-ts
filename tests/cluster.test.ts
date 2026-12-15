@@ -1,15 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCluster } from "redis";
-import {
-  FuncCache,
-  lruClusterMultiplePolicy,
-  lruClusterPolicy,
-} from "../src/index.ts";
-import {
-  createNodeRedisAdapter,
-  type NodeRedisAdapter,
-} from "../src/adapters/node-redis.ts";
+import { FuncCache, lruClusterMultiplePolicy, lruClusterPolicy } from "../src/index.ts";
+import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisCluster, type RedisClusterServer } from "./_redis_server.ts";
+import { sleep } from "./_process.ts";
 
 describe("integration: three-node redis cluster", () => {
   let server: RedisClusterServer;
@@ -98,7 +92,7 @@ describe("integration: three-node redis cluster", () => {
     expect(await wrapped(5)).toBe(5);
     const deadline = Date.now() + 5000;
     while ((await client.hLen(valueKey)) > 0 && Date.now() < deadline) {
-      await Bun.sleep(100);
+      await sleep(100);
     }
     expect(await client.hLen(valueKey)).toBe(0);
     expect(await cache.vacuum()).toBeGreaterThanOrEqual(1);

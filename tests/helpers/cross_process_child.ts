@@ -4,9 +4,7 @@ import { createNodeRedisAdapter } from "../../src/adapters/node-redis.ts";
 
 const [url, prefix, name, argText] = process.argv.slice(2);
 if (!url || !prefix || !name || argText === undefined) {
-  throw new Error(
-    "usage: cross_process_child.ts <url> <prefix> <name> <arg-json>",
-  );
+  throw new Error("usage: cross_process_child.ts <url> <prefix> <name> <arg-json>");
 }
 
 const client = createClient({ url });

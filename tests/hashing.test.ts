@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
   JsonHasher,
@@ -11,9 +11,7 @@ import {
 describe("JsonHasher", () => {
   it("defaults to SHA-256 hex over name and JSON args", () => {
     const hasher = new JsonHasher();
-    const expected = createHash("sha256")
-      .update('catalog:get\0[1,"a"]')
-      .digest("hex");
+    const expected = createHash("sha256").update('catalog:get\0[1,"a"]').digest("hex");
     expect(hasher.calcHash("catalog:get", [1, "a"])).toBe(expected);
   });
 
@@ -30,32 +28,20 @@ describe("JsonHasher", () => {
     expect(md5Hex.calcHash("n", [1])).toMatch(/^[0-9a-f]{32}$/);
     expect(md5Base64.calcHash("n", [1])).not.toContain("=");
     expect(md5Base64.calcHash("n", [1])).not.toBe(md5Hex.calcHash("n", [1]));
-    expect(new JsonHasher({ algorithm: "sha512" }).calcHash("n", [])).toMatch(
-      /^[0-9a-f]{128}$/,
-    );
+    expect(new JsonHasher({ algorithm: "sha512" }).calcHash("n", [])).toMatch(/^[0-9a-f]{128}$/);
   });
 
   it("rejects unknown options", () => {
-    expect(() => new JsonHasher({ algorithm: "nope" as never })).toThrow(
-      TypeError,
-    );
-    expect(() => new JsonHasher({ digest: "hex2" as never })).toThrow(
-      TypeError,
-    );
+    expect(() => new JsonHasher({ algorithm: "nope" as never })).toThrow(TypeError);
+    expect(() => new JsonHasher({ digest: "hex2" as never })).toThrow(TypeError);
   });
 
   it("documents JSON encoding collisions and failures", () => {
     const hasher = new JsonHasher();
-    expect(hasher.calcHash("n", [undefined])).toBe(
-      hasher.calcHash("n", [null]),
-    );
+    expect(hasher.calcHash("n", [undefined])).toBe(hasher.calcHash("n", [null]));
     expect(hasher.calcHash("n", [-0])).toBe(hasher.calcHash("n", [0]));
-    expect(hasher.calcHash("n", [Number.NaN])).toBe(
-      hasher.calcHash("n", [null]),
-    );
-    expect(hasher.calcHash("n", [{ a: 1, b: 2 }])).not.toBe(
-      hasher.calcHash("n", [{ b: 2, a: 1 }]),
-    );
+    expect(hasher.calcHash("n", [Number.NaN])).toBe(hasher.calcHash("n", [null]));
+    expect(hasher.calcHash("n", [{ a: 1, b: 2 }])).not.toBe(hasher.calcHash("n", [{ b: 2, a: 1 }]));
     expect(() => hasher.calcHash("n", [1n])).toThrow(TypeError);
     const circular: unknown[] = [];
     circular.push(circular);
@@ -75,10 +61,7 @@ describe("excludes", () => {
   });
 
   it("removes object fields and nested paths without mutating input", () => {
-    const args = [
-      { id: 1, session: { token: "t" }, opts: { token: "a", keep: true } },
-      "tail",
-    ];
+    const args = [{ id: 1, session: { token: "t" }, opts: { token: "a", keep: true } }, "tail"];
     const filtered = applyExcludes(args, [
       [0, "session"],
       [0, "opts", "token"],
@@ -103,18 +86,10 @@ describe("excludes", () => {
 
   it("validates path shape", () => {
     expect(() => validateExcludes("nope" as never)).toThrow(TypeError);
-    expect(() => validateExcludes([[]] as unknown as Excludes)).toThrow(
-      TypeError,
-    );
-    expect(() => validateExcludes([[-1]] as unknown as Excludes)).toThrow(
-      TypeError,
-    );
-    expect(() => validateExcludes([[1.5]] as unknown as Excludes)).toThrow(
-      TypeError,
-    );
-    expect(() => validateExcludes([[true]] as unknown as Excludes)).toThrow(
-      TypeError,
-    );
+    expect(() => validateExcludes([[]] as unknown as Excludes)).toThrow(TypeError);
+    expect(() => validateExcludes([[-1]] as unknown as Excludes)).toThrow(TypeError);
+    expect(() => validateExcludes([[1.5]] as unknown as Excludes)).toThrow(TypeError);
+    expect(() => validateExcludes([[true]] as unknown as Excludes)).toThrow(TypeError);
     expect(() => validateExcludes([[0, "ok"], [1]])).not.toThrow();
   });
 
