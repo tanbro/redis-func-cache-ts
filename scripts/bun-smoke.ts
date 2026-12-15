@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createClient } from "redis";
 import { FuncCache } from "../src/index.ts";
-import { createNodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisServer } from "../tests/_redis_server.ts";
 
 const server = await startRedisServer();
@@ -11,7 +10,7 @@ try {
   await client.connect();
   try {
     const cache = new FuncCache({
-      adapter: createNodeRedisAdapter(client),
+      client,
       prefix: "bun-smoke:",
     });
     let runs = 0;

@@ -7,6 +7,7 @@
  * in the options object is JSON-encoded for the policy that names it.
  */
 
+import { createAdapter, type Client } from "./adapters/create.ts";
 import type { AsyncAdapter } from "./adapters/index.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "./constants.ts";
 import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
@@ -15,8 +16,11 @@ import { Policy, lruTPolicy, type Located } from "./policies/index.ts";
 import { encodeOptions, type OptionsMap } from "./scripts.ts";
 import { jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
 
+export type ClientFactory = () => Client | Promise<Client>;
+
 export interface FuncCacheOptions {
-  adapter: AsyncAdapter;
+  client?: Client;
+  factory?: ClientFactory;
   prefix?: string;
   maxsize?: number;
   ttl?: number;
@@ -93,7 +97,8 @@ function collectPolicyOptions(options: WrapOptions): OptionsMap {
 }
 
 export class FuncCache {
-  readonly adapter: AsyncAdapter;
+  private readonly fixedAdapter?: AsyncAdapter;
+  private readonly factory?: ClientFactory;
   private _prefix = DEFAULT_PREFIX;
   private _maxsize = DEFAULT_MAXSIZE;
   private _ttl = DEFAULT_TTL;
@@ -106,10 +111,22 @@ export class FuncCache {
     if (options === null || typeof options !== "object") {
       throw new TypeError("options must be an object");
     }
-    if (options.adapter === null || typeof options.adapter !== "object") {
-      throw new TypeError("adapter is required");
+    const hasClient = options.client !== undefined && options.client !== null;
+    const hasFactory = options.factory !== undefined && options.factory !== null;
+    if (hasClient && hasFactory) {
+      throw new TypeError("provide either client or factory, not both");
     }
-    this.adapter = options.adapter;
+    if (!hasClient && !hasFactory) {
+      throw new TypeError("client or factory is required");
+    }
+    if (hasClient) {
+      this.fixedAdapter = createAdapter(options.client);
+    } else {
+      if (typeof options.factory !== "function") {
+        throw new TypeError("factory must be a function");
+      }
+      this.factory = options.factory;
+    }
     if (options.prefix !== undefined) this.prefix = options.prefix;
     if (options.maxsize !== undefined) this.maxsize = options.maxsize;
     if (options.ttl !== undefined) this.ttl = options.ttl;
@@ -119,6 +136,11 @@ export class FuncCache {
     if (options.ignoreBackendErrors !== undefined) {
       this.ignoreBackendErrors = options.ignoreBackendErrors;
     }
+  }
+
+  private async resolveAdapter(): Promise<AsyncAdapter> {
+    if (this.fixedAdapter !== undefined) return this.fixedAdapter;
+    return createAdapter(await this.factory!());
   }
 
   get prefix(): string {
@@ -214,10 +236,12 @@ export class FuncCache {
       const effectiveUpdateTtl = updateTtlOverride ?? cache.updateTtl;
       const filteredArgs = applyExcludes(args, excludes);
       const located = cache.policy.locate(cache.prefix, name, filteredArgs);
+      const adapter = await cache.resolveAdapter();
 
       if (!writeOnly) {
         encodeOptions(policyOptions);
         const hit = await cache.readOne(
+          adapter,
           located,
           name,
           filteredArgs,
@@ -234,6 +258,7 @@ export class FuncCache {
       encodeOptions(policyOptions);
       cache.policy.scripts.calcExtArgs(policyOptions);
       await cache.writeOne(
+        adapter,
         located,
         name,
         filteredArgs,
@@ -248,7 +273,27 @@ export class FuncCache {
     return wrapped;
   }
 
+  decorate<This, Args extends unknown[], R>(
+    name: string,
+    options: WrapOptions = {},
+  ): (
+    value: (this: This, ...args: Args) => Promise<R>,
+    context: ClassMethodDecoratorContext<This, (this: This, ...args: Args) => Promise<R>>,
+  ) => (this: This, ...args: Args) => Promise<R> {
+    validateKeyFragment("name", name);
+    return (value, context) => {
+      if ((context as { kind: string }).kind !== "method") {
+        throw new TypeError(`cache.decorate only supports class methods, got ${context.kind}`);
+      }
+      return this.wrap(name, value, options) as unknown as (
+        this: This,
+        ...args: Args
+      ) => Promise<R>;
+    };
+  }
+
   private async readOne(
+    adapter: AsyncAdapter,
     located: Located,
     name: string,
     args: readonly unknown[],
@@ -256,7 +301,7 @@ export class FuncCache {
     options: OptionsMap,
   ): Promise<Uint8Array | null> {
     try {
-      return await this.policy.get(this.adapter, this.prefix, name, args, {
+      return await this.policy.get(adapter, this.prefix, name, args, {
         updateTtl,
         ttl: this.ttl,
         options,
@@ -270,6 +315,7 @@ export class FuncCache {
   }
 
   private async writeOne(
+    adapter: AsyncAdapter,
     located: Located,
     name: string,
     args: readonly unknown[],
@@ -279,7 +325,7 @@ export class FuncCache {
     options: OptionsMap,
   ): Promise<void> {
     try {
-      await this.policy.put(this.adapter, this.prefix, name, args, {
+      await this.policy.put(adapter, this.prefix, name, args, {
         value,
         maxsize: this.maxsize,
         updateTtl,
@@ -296,15 +342,18 @@ export class FuncCache {
 
   async purge(batchSize = 500): Promise<number> {
     validatePositiveInt("batchSize", batchSize);
-    return this.policy.purge(this.adapter, this.prefix, batchSize);
+    const adapter = await this.resolveAdapter();
+    return this.policy.purge(adapter, this.prefix, batchSize);
   }
 
   async vacuum(batchSize = 500): Promise<number> {
     validatePositiveInt("batchSize", batchSize);
-    return this.policy.vacuum(this.adapter, this.prefix, batchSize);
+    const adapter = await this.resolveAdapter();
+    return this.policy.vacuum(adapter, this.prefix, batchSize);
   }
 
   async getSize(): Promise<number> {
-    return this.policy.getSize(this.adapter, this.prefix);
+    const adapter = await this.resolveAdapter();
+    return this.policy.getSize(adapter, this.prefix);
   }
 }

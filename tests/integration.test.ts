@@ -2,22 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { createClient } from "redis";
 import { FuncCache, lruMultiplePolicy, type FuncCacheOptions } from "../src/index.ts";
-import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisServer, type RedisServer } from "./_redis_server.ts";
 import { runProcess, sleep } from "./_process.ts";
 
 describe("integration: standalone redis with node-redis adapter", () => {
   let server: RedisServer;
   let client: ReturnType<typeof createClient>;
-  let adapter: NodeRedisAdapter;
   let rootPrefix: string;
 
   const makeCache = (
     suffix: string,
-    options: Omit<Partial<FuncCacheOptions>, "adapter" | "prefix"> = {},
+    options: Omit<Partial<FuncCacheOptions>, "client" | "prefix"> = {},
   ): FuncCache =>
     new FuncCache({
-      adapter,
+      client,
       prefix: `${rootPrefix}${suffix}:`,
       ...options,
     });
@@ -27,7 +25,6 @@ describe("integration: standalone redis with node-redis adapter", () => {
     client = createClient({ url: server.url });
     client.on("error", () => {});
     await client.connect();
-    adapter = createNodeRedisAdapter(client);
     rootPrefix = `it:${Date.now()}:${Math.random().toString(36).slice(2)}:`;
   });
 

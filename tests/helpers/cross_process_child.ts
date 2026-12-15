@@ -1,6 +1,5 @@
 import { createClient } from "redis";
 import { FuncCache } from "../../src/index.ts";
-import { createNodeRedisAdapter } from "../../src/adapters/node-redis.ts";
 
 const [url, prefix, name, argText] = process.argv.slice(2);
 if (!url || !prefix || !name || argText === undefined) {
@@ -11,7 +10,7 @@ const client = createClient({ url });
 client.on("error", () => {});
 await client.connect();
 const cache = new FuncCache({
-  adapter: createNodeRedisAdapter(client),
+  client,
   prefix,
 });
 let executed = false;

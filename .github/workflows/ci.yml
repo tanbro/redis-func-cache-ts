@@ -42,3 +42,21 @@ jobs:
           bun-version: latest
       - run: npm ci --no-audit --no-fund
       - run: bun scripts/bun-smoke.ts
+
+  redis-compat:
+    # Verify the optional peer range (node-redis 4.7.1 through 6.x).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        redis: ["4.7.1", "5.12.5", "6.4.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund redis@${{ matrix.redis }}
+      - run: npx vitest run tests/integration.test.ts tests/policies_integration.test.ts
+      - if: matrix.redis != '4.7.1'
+        run: npx vitest run tests/cluster.test.ts tests/pool_integration.test.ts

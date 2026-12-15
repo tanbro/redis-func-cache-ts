@@ -102,8 +102,9 @@ export {
 export { encodedToBytes, jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
 export {
   FuncCache,
+  type ClientFactory,
   type FuncCacheOptions,
   type WrappedFunction,
   type WrapOptions,
 } from "./cache.ts";
-export type { AsyncAdapter, KeyName } from "./adapters/index.ts";
+export type { Client } from "./adapters/create.ts";

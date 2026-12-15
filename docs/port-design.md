@@ -9,8 +9,7 @@
 - 同步接口和同步适配器；
 - 与 Python 共享缓存条目的编码和迁移协议；
 - 只读、不走缓存的模式上下文和统计；
-- 处理器扩展、可选序列化器、额外客户端适配器；
-- 类方法装饰器（以后可以直接委托给同一个 `wrap`）。
+- 处理器扩展、可选序列化器、额外客户端适配器。
 
 ## 整体结构
 
@@ -66,7 +65,7 @@ interface Serializer {
 
 ## 客户端适配器
 
-第一个适配器是 node-redis（npm 包 `redis`）。入口是显式适配器工厂 `createNodeRedisAdapter(client)`，从子路径 `redis-func-cache/adapters/node-redis` 导出；主入口不导入 `redis`，`redis` 声明为可选 peerDependency，开发依赖里安装供集成测试使用。cache 只接收适配器，不猜客户端类型。
+第一个客户端家族是 node-redis（npm 包 `redis`）。用户只把客户端或返回客户端的 factory 交给 `FuncCache`，适配器由库内部按客户端命令面识别并创建；主入口运行时不导入 `redis`，`redis` 是可选 peerDependency，开发依赖里安装供集成测试使用。peer 范围放宽到 `>=4.7.1 <7`，覆盖 4.x、5.x、6.x（池对象功能需要 5+）；内部适配器接受普通客户端、集群客户端和 `createClientPool()` 返回的池对象；池对象没有 `scanIterator`，扫描时退回逐页调用 `scan()`，其余命令同样走池对象的命令面。4.x 的 `scanIterator` 逐个产出 key，5.x/6.x 成批产出，适配器两种都兼容。
 
 - 适配器不负责建立连接，要求调用方先 `connect()` 好客户端再传入；客户端未连接按后端错误处理。
 - 脚本执行用 `EVALSHA`，收到 `NOSCRIPT` 时改用 `EVAL` 重试并记住已加载脚本；普通连接错误照常抛出，不做重试。
@@ -81,7 +80,7 @@ interface Serializer {
 
 ```ts
 const cache = new FuncCache({
-  adapter,
+  client,
   prefix: "func-cache:",
   maxsize: 1024,
   ttl: 3600,
@@ -92,9 +91,26 @@ const cache = new FuncCache({
 });
 ```
 
-默认值沿用 Python：`prefix = "func-cache:"`、`maxsize = 1024`、`ttl = 3600`（秒）、`updateTtl = true`、`ignoreBackendErrors = false`、JSON 序列化、默认策略 `lruPolicy`。这些字段实例上可读可改，每次调用读当前值。
+默认值沿用 Python：`prefix = "func-cache:"`、`maxsize = 1024`、`ttl = 3600`（秒）、`updateTtl = true`、`ignoreBackendErrors = false`、JSON 序列化、默认策略 `lruTPolicy`。这些字段实例上可读可改，每次调用读当前值。
 
-包装函数是主要入口：
+`client` 和 `factory` 二选一。`factory` 返回客户端（可以是同步函数或 Promise；普通客户端、集群客户端或 pool 均可），每个被包装函数的一次调用开始时解析一次，读取和写入共用同一个适配器和客户端；`purge`、`vacuum`、`getSize` 每次调用解析一次。factory 应返回轻量客户端（例如一个在每条命令内部借还连接的 pool），不要在用户函数执行期间长期占住连接。
+
+### 类方法装饰器
+
+`cache.decorate(name, options?)` 返回标准 ECMAScript 类方法装饰器，内部直接委托给同一个 `wrap`，名称仍然必须显式传入，只接受类方法（实例方法或静态方法），只支持异步方法，返回 `Promise<R>`。标准装饰器语法需要 TypeScript 或打包器做转换（TypeScript 目标为 ES2022 或更低时才会输出装饰器转换代码）；Node 原生类型剥离不转换装饰器语法。
+
+```ts
+class CatalogService {
+  @cache.decorate("catalog:get-product:v1", { ttl: 60 })
+  async getProduct(id: string) {
+    return loadProduct(id);
+  }
+}
+```
+
+### 包装函数
+
+包装函数是通用入口：
 
 ```ts
 const cached = cache.wrap("catalog:get-product:v1", fn, options);
@@ -116,7 +132,7 @@ const cached = cache.wrap("catalog:get-product:v1", fn, options);
 
 维护操作挂在 cache 上，不带名称参数，作用于这个 cache 下全部名称的键对：`purge(batchSize?)`、`vacuum(batchSize?)`、`getSize()`。SingleKeying 下各名称本来就共用一对键，按名称清没有可靠边界；改名换版本后旧名称的条目变成不可达，交给淘汰或 TTL 自然消失，需要立刻清空就整缓存 purge。
 
-公开导出放在主入口 `redis-func-cache`：`FuncCache`、`Policy`、`SingleKeying`、可配置的哈希类 `JsonHasher`（算法选 md5/sha1/sha256/sha512，摘要编码选 hex/base64）、`LruScripts`、`lruPolicy`、`jsonSerializer` 和异常类 `BaseCacheError`、`CacheMissError`。默认哈希是 JSON 参数加 SHA-256 十六进制，不移植 Python 的预设矩阵。适配器从子路径导出。
+公开导出放在主入口 `redis-func-cache`：`FuncCache`、`Policy`、`SingleKeying`、可配置的哈希类 `JsonHasher`（算法选 md5/sha1/sha256/sha512，摘要编码选 hex/base64）、`LruScripts`、`lruPolicy`、`jsonSerializer` 和异常类 `BaseCacheError`、`CacheMissError`。默认哈希是 JSON 参数加 SHA-256 十六进制，不移植 Python 的预设矩阵。适配器留在库内部，不对外暴露。
 
 ## Lua 和打包
 

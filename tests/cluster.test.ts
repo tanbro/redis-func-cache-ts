@@ -1,14 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCluster } from "redis";
 import { FuncCache, lruClusterMultiplePolicy, lruClusterPolicy } from "../src/index.ts";
-import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisCluster, type RedisClusterServer } from "./_redis_server.ts";
 import { sleep } from "./_process.ts";
 
 describe("integration: three-node redis cluster", () => {
   let server: RedisClusterServer;
   let client: ReturnType<typeof createCluster>;
-  let adapter: NodeRedisAdapter;
   let rootPrefix: string;
 
   beforeAll(async () => {
@@ -18,7 +16,6 @@ describe("integration: three-node redis cluster", () => {
     });
     client.on("error", () => {});
     await client.connect();
-    adapter = createNodeRedisAdapter(client);
     rootPrefix = `cl:${Date.now()}:${Math.random().toString(36).slice(2)}:`;
   });
 
@@ -29,7 +26,7 @@ describe("integration: three-node redis cluster", () => {
 
   it("runs cluster single keying with same-slot key pairs", async () => {
     const cache = new FuncCache({
-      adapter,
+      client,
       prefix: `${rootPrefix}single:`,
       policy: lruClusterPolicy,
     });
@@ -49,7 +46,7 @@ describe("integration: three-node redis cluster", () => {
 
   it("runs cluster multiple keying with scan, vacuum and batched purge", async () => {
     const cache = new FuncCache({
-      adapter,
+      client,
       prefix: `${rootPrefix}multiple:`,
       policy: lruClusterMultiplePolicy,
     });
@@ -75,7 +72,7 @@ describe("integration: three-node redis cluster", () => {
 
   it("vacuums expired-field ghosts on the cluster", async () => {
     const cache = new FuncCache({
-      adapter,
+      client,
       prefix: `${rootPrefix}ghost:`,
       policy: lruClusterPolicy,
     });

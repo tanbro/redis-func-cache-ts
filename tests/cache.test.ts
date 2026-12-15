@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeAdapter } from "./_fake_adapter.ts";
+import { FakeAdapter, FakeNodeRedisClient } from "./_fake_adapter.ts";
 import { FuncCache } from "../src/cache.ts";
 import { jsonSerializer, type Serializer } from "../src/serializers.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "../src/constants.ts";
@@ -9,7 +9,7 @@ function makeCache(
   adapter = new FakeAdapter(),
   options: Partial<ConstructorParameters<typeof FuncCache>[0]> = {},
 ) {
-  return new FuncCache({ adapter, policy: lruPolicy, ...options });
+  return new FuncCache({ client: new FakeNodeRedisClient(adapter), policy: lruPolicy, ...options });
 }
 
 describe("FuncCache construction and validation", () => {
@@ -21,7 +21,7 @@ describe("FuncCache construction and validation", () => {
     expect(cache.updateTtl).toBe(true);
     expect(cache.ignoreBackendErrors).toBe(false);
     expect(cache.serializer).toBe(jsonSerializer);
-    expect(new FuncCache({ adapter: new FakeAdapter() }).policy).toBe(lruTPolicy);
+    expect(new FuncCache({ client: new FakeNodeRedisClient() }).policy).toBe(lruTPolicy);
     cache.maxsize = 5;
     cache.ttl = 10;
     cache.updateTtl = false;
@@ -36,7 +36,17 @@ describe("FuncCache construction and validation", () => {
 
   it("validates constructor options", () => {
     expect(() => new FuncCache(undefined as never)).toThrow(TypeError);
-    expect(() => new FuncCache({ adapter: null as never })).toThrow(TypeError);
+    expect(() => new FuncCache({ client: null as never })).toThrow(TypeError);
+    expect(() => new FuncCache({})).toThrow(TypeError);
+    expect(() => new FuncCache({ client: {} as never })).toThrow(TypeError);
+    expect(
+      () =>
+        new FuncCache({
+          client: new FakeNodeRedisClient(),
+          factory: () => new FakeNodeRedisClient(),
+        }),
+    ).toThrow(TypeError);
+    expect(() => new FuncCache({ factory: "no" as never })).toThrow(TypeError);
     expect(() => makeCache(undefined, { maxsize: 0 })).toThrow(Error);
     expect(() => makeCache(undefined, { maxsize: -1 })).toThrow(Error);
     expect(() => makeCache(undefined, { ttl: 0 })).toThrow(Error);
@@ -65,6 +75,33 @@ describe("FuncCache construction and validation", () => {
 });
 
 describe("FuncCache.wrap", () => {
+  it("resolves factory once per wrapped call and reuses it for read and write", async () => {
+    const adapters: FakeAdapter[] = [];
+    let factoryCalls = 0;
+    const cache = new FuncCache({
+      policy: lruPolicy,
+      factory: async () => {
+        factoryCalls += 1;
+        const adapter = new FakeAdapter();
+        adapters.push(adapter);
+        return new FakeNodeRedisClient(adapter);
+      },
+    });
+    const wrapped = cache.wrap("factory", async (x: number) => x * 2);
+    expect(await wrapped(5)).toBe(10);
+    expect(factoryCalls).toBe(1);
+    expect(adapters[0]!.calls.length).toBe(2);
+
+    await cache.getSize();
+    await cache.purge();
+    await cache.vacuum();
+    expect(factoryCalls).toBe(4);
+
+    const bad = new FuncCache({ factory: () => null as never });
+    const badWrapped = bad.wrap("bad-factory", async () => 1);
+    await expect(badWrapped()).rejects.toThrow(TypeError);
+  });
+
   it("caches sync and async function results by name and args", async () => {
     const adapter = new FakeAdapter();
     const cache = makeCache(adapter);

@@ -1,11 +1,13 @@
 /**
- * node-redis adapter for the `redis` package (node-redis v6+).
+ * Adapter for the `redis` package (node-redis v6+), created internally by
+ * `adapters/create.ts` from a user-supplied client or client factory.
  *
- * Explicit entry point: `createNodeRedisAdapter(client)` from
- * `redis-func-cache/adapters/node-redis`. The adapter assumes the caller has
- * connected the client; it never connects or checks connection state itself.
- * Commands run through EVALSHA with an EVAL retry on NOSCRIPT. Client errors
- * propagate unchanged.
+ * Accepts a single client, a cluster client, or a `createClientPool()` pool
+ * (its command surface is client-like; scanning falls back to page-by-page
+ * `scan()` where the pool has no `scanIterator`). The adapter assumes the
+ * caller has connected the client and never connects or checks connection
+ * state itself. Commands run through EVALSHA with an EVAL retry on NOSCRIPT.
+ * Client errors propagate unchanged.
  */
 
 import { createHash } from "node:crypto";
@@ -13,20 +15,22 @@ import { Buffer } from "node:buffer";
 import { decodeKeyName, type AsyncAdapter, type KeyName } from "./index.ts";
 import type { ScriptArgument, ScriptText } from "../scripts.ts";
 
+export interface NodeRedisScanReply {
+  cursor: string | number | Uint8Array;
+  keys: readonly (string | Uint8Array)[];
+}
+
 export interface NodeRedisClient {
-  eval(
-    script: string,
-    options?: { keys?: string[]; arguments?: (string | Buffer)[] },
-  ): Promise<unknown>;
-  evalSha(
-    sha1: string,
-    options?: { keys?: string[]; arguments?: (string | Buffer)[] },
-  ): Promise<unknown>;
-  scanIterator(options?: { MATCH?: string }): AsyncIterable<readonly (string | Uint8Array)[]>;
-  del(keys: string[]): Promise<number>;
-  unlink(keys: string[]): Promise<number>;
-  zCard(key: string): Promise<number>;
-  sCard(key: string): Promise<number>;
+  eval: (...args: any[]) => Promise<unknown>;
+  evalSha: (...args: any[]) => Promise<unknown>;
+  scanIterator?: (
+    ...args: any[]
+  ) => AsyncIterable<readonly (string | Uint8Array)[] | string | Uint8Array>;
+  scan?: (...args: any[]) => Promise<NodeRedisScanReply>;
+  del: (keys: string[]) => Promise<number>;
+  unlink: (keys: string[]) => Promise<number>;
+  zCard: (key: string) => Promise<number>;
+  sCard: (key: string) => Promise<number>;
 }
 
 function toClientArgument(arg: ScriptArgument): string | Buffer {
@@ -49,7 +53,10 @@ export class NodeRedisAdapter implements AsyncAdapter {
 
   constructor(client: NodeRedisClient) {
     if (client === null || typeof client !== "object") {
-      throw new TypeError("client must be a node-redis client instance");
+      throw new TypeError("client must be a node-redis client or pool instance");
+    }
+    if (typeof client.scanIterator !== "function" && typeof client.scan !== "function") {
+      throw new TypeError("client must provide scanIterator() or scan()");
     }
     this.client = client;
   }
@@ -83,11 +90,34 @@ export class NodeRedisAdapter implements AsyncAdapter {
   }
 
   async *scanIter(match: string): AsyncIterable<KeyName> {
-    for await (const keys of this.client.scanIterator({ MATCH: match })) {
-      for (const key of keys) {
+    if (typeof this.client.scanIterator === "function") {
+      for await (const chunk of this.client.scanIterator({ MATCH: match })) {
+        if (typeof chunk === "string" || chunk instanceof Uint8Array) {
+          yield decodeKeyName(chunk);
+        } else {
+          for (const key of chunk) {
+            yield decodeKeyName(key);
+          }
+        }
+      }
+      return;
+    }
+    if (typeof this.client.scan !== "function") {
+      throw new TypeError("client must provide scanIterator() or scan()");
+    }
+    let cursor = "0";
+    do {
+      const reply = await this.client.scan(cursor, { MATCH: match });
+      for (const key of reply.keys) {
         yield decodeKeyName(key);
       }
-    }
+      cursor =
+        typeof reply.cursor === "string"
+          ? reply.cursor
+          : typeof reply.cursor === "number"
+            ? String(reply.cursor)
+            : new TextDecoder().decode(reply.cursor);
+    } while (cursor !== "0");
   }
 
   async delete(...keys: KeyName[]): Promise<number> {

@@ -13,22 +13,20 @@ import {
   rrPolicy,
   type FuncCacheOptions,
 } from "../src/index.ts";
-import { createNodeRedisAdapter, type NodeRedisAdapter } from "../src/adapters/node-redis.ts";
 import { startRedisServer, type RedisServer } from "./_redis_server.ts";
 import { sleep } from "./_process.ts";
 
 describe("integration: eviction policies", () => {
   let server: RedisServer;
   let client: ReturnType<typeof createClient>;
-  let adapter: NodeRedisAdapter;
   let rootPrefix: string;
 
   const makeCache = (
     suffix: string,
-    options: Omit<Partial<FuncCacheOptions>, "adapter" | "prefix">,
+    options: Omit<Partial<FuncCacheOptions>, "client" | "prefix">,
   ): FuncCache =>
     new FuncCache({
-      adapter,
+      client,
       prefix: `${rootPrefix}${suffix}:`,
       ...options,
     });
@@ -38,7 +36,6 @@ describe("integration: eviction policies", () => {
     client = createClient({ url: server.url });
     client.on("error", () => {});
     await client.connect();
-    adapter = createNodeRedisAdapter(client);
     rootPrefix = `pol:${Date.now()}:${Math.random().toString(36).slice(2)}:`;
   });
 

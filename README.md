@@ -6,10 +6,10 @@
 ## Status
 
 🚧 Work in progress. The async path is implemented: all eviction policies, single /
-multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, plus a
-node-redis adapter. Sync APIs, handlers, optional serializers, extra client adapters and
-class method decorators remain out of the first release; see `docs/port-design.md` for the
-agreed scope and design decisions.
+multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, class method
+decorators, plus a node-redis adapter. Sync APIs, handlers, optional serializers and extra
+client adapters remain out of the first release; see `docs/port-design.md` for the agreed
+scope and design decisions.
 
 The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
 Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
@@ -18,32 +18,80 @@ and Web APIs are used, so the same package runs on both runtimes.
 
 ## Usage
 
+### Decorator
+
+The class method decorator is the primary entry point. It delegates to the same wrapper and
+requires an explicit cache name; only async methods are supported.
+
 ```ts
 import { createClient } from "redis";
 import { FuncCache } from "redis-func-cache";
-import { createNodeRedisAdapter } from "redis-func-cache/adapters/node-redis";
 
 const client = createClient({ url: "redis://localhost:6379" });
-await client.connect();
+client.on("error", console.error);
 
-const cache = new FuncCache({
-  adapter: createNodeRedisAdapter(client),
+const cache = new FuncCache({ client });
+
+class CatalogService {
+  @cache.decorate("catalog:get-product:v1", { ttl: 60 })
+  async getProduct(id: string) {
+    return loadProduct(id);
+  }
+}
+
+// In your async app startup, call `await client.connect()` before invoking
+// cached methods.
+```
+
+Standard ECMAScript decorators need a TypeScript/bundler transform; Node's native type
+stripping does not transform decorator syntax (TypeScript targeting ES2022 or lower emits the
+transform). `cache.decorate` accepts class methods, instance or static.
+
+### Wrapped function
+
+Use `wrap` for standalone functions and arrow functions. With a connection pool, pass a
+client factory instead of a single client; it is resolved on first use, so no module-level IO
+is needed:
+
+```ts
+import { createClientPool } from "redis";
+import { FuncCache } from "redis-func-cache";
+
+const pool = createClientPool({ url: "redis://localhost:6379" }, { minimum: 2, maximum: 8 });
+pool.on("error", console.error);
+
+const pooledCache = new FuncCache({
+  factory: async () => {
+    if (!pool.isOpen) await pool.connect();
+    return pool;
+  },
   prefix: "func-cache:",
 });
 
-const getProduct = cache.wrap(
+const cached = pooledCache.wrap(
   "catalog:get-product:v1",
   async (id: string) => loadProduct(id),
   { ttl: 60 },
 );
 
-const product = await getProduct("p-1");
+// Later, inside an async request handler:
+// const product = await cached("p-1");
 ```
 
-- Every wrapped function takes an explicit, stable cache name as its identity; rename it
-  (for example `...:v2`) when cached results become incompatible.
+The factory must return a client (or Promise of one); returning the pool object is fine because
+it exposes the same command surface as a client.
+
+- Every wrapped function and decorated method takes an explicit, stable cache name as its
+  identity; rename it (for example `...:v2`) when cached results become incompatible.
+- `FuncCache` takes exactly one of `client` or `factory`. `client` is a node-redis client,
+  cluster client, or `createClientPool()` pool; the library manages the adapter internally. The
+  optional peer range is `redis >=4.7.1 <7` (4.x, 5.x and 6.x; `createClientPool()` requires 5+).
+  A `factory` returns such a client (sync or Promise) and is resolved once per wrapped call (read
+  and write share it) and once per maintenance call; it should wrap a lightweight shared pool
+  rather than pin a connection while the wrapped function runs.
 - `wrap` accepts sync and Promise-returning functions and returns `Promise<Awaited<R>>`;
-  a thrown error or rejected Promise skips the cache write.
+  `decorate` requires async methods and returns `Promise<R>`. A thrown error or rejected Promise
+  skips the cache write.
 - Wrapper options: `serializer`, `excludes`, `ttl` (hash-field TTL), `updateTtl`,
   `writeOnly`. Other keys are passed through as JSON-encoded policy options (`cost` for
   GDSF, `reject_p` for LRU-TR) without validation by the wrapper.
@@ -54,7 +102,7 @@ const product = await getProduct("p-1");
 - Policies compose as `new Policy(keying, hasher, scripts)`; presets such as `lruTPolicy`
   (the default) are shared, stateless instances. Cache-level `purge()`, `vacuum()` and
   `getSize()` cover all key pairs under the cache's prefix.
-- The adapter assumes the client is already connected; it does not open connections.
+- The library assumes the client is already connected; it does not open connections.
 
 ## Default JSON encoding limits
 
