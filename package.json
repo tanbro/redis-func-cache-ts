@@ -31,6 +31,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./adapters/node-redis": {
+      "types": "./src/adapters/node-redis.ts",
+      "default": "./src/adapters/node-redis.ts"
     }
   },
   "sideEffects": false,
@@ -56,9 +60,16 @@
     "@arethetypeswrong/cli": "^0.18.0",
     "@types/bun": "latest",
     "lefthook": "^2.3.3",
-    "publint": "^0.3.0"
+    "publint": "^0.3.0",
+    "redis": "^6.4.0"
   },
   "peerDependencies": {
+    "redis": "^6.4.0",
     "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "redis": {
+      "optional": true
+    }
   }
 }

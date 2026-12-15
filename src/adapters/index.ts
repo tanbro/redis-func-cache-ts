@@ -7,4 +7,33 @@
  * application code only uses standard `node:*` and Web APIs.
  */
 
-export {};
+import type { ScriptArgument, ScriptText } from "../scripts.ts";
+
+export type KeyName = string;
+
+export interface AsyncAdapter {
+  runScript(
+    script: ScriptText,
+    keys: readonly KeyName[],
+    args: readonly ScriptArgument[],
+  ): Promise<unknown>;
+  scanIter(match: string): AsyncIterable<KeyName>;
+  delete(...keys: KeyName[]): Promise<number>;
+  unlink(...keys: KeyName[]): Promise<number>;
+  scard(key: KeyName): Promise<number>;
+  zcard(key: KeyName): Promise<number>;
+}
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export function normalizeValueReply(reply: unknown): Uint8Array | null {
+  if (reply === null || reply === undefined) return null;
+  if (typeof reply === "string") return textEncoder.encode(reply);
+  if (reply instanceof Uint8Array) return reply;
+  throw new TypeError(`Unexpected reply type from cache read: ${typeof reply}`);
+}
+
+export function decodeKeyName(key: string | Uint8Array): string {
+  return typeof key === "string" ? key : textDecoder.decode(key);
+}

@@ -1,0 +1,129 @@
+# TypeScript 移植设计
+
+基线是 TS 脚手架 `9af343f` 和 Python 参考实现 `1f53954`。下面记录已经确认的设计决定，开发步骤见 [开发计划](process/port-plan.md)。
+
+## 范围
+
+第一版只做异步接口，先对齐 Python 的行为，TS 使用独立命名空间：不读也不写 Python 端的缓存条目。以下内容不在第一版范围内：
+
+- 同步接口和同步适配器；
+- 与 Python 共享缓存条目的编码和迁移协议；
+- 只读、不走缓存的模式上下文和统计；
+- 处理器扩展、可选序列化器、额外客户端适配器；
+- 类方法装饰器（以后可以直接委托给同一个 `wrap`）。
+
+## 整体结构
+
+沿用 Python 端的分工：一个缓存等于 `Policy(keying, hasher, scripts)`，声明在 Scripts，动作在 Policy，cache 层只通过 `Policy.locate`、get/put 和维护操作与策略打交道。Hasher 和 Scripts 是纯函数，不做 Redis IO；Keying 负责键名和键生命周期操作。策略无状态，`prefix`、`name` 每次调用显式传入，预设是共享实例，不拷贝也不绑定。
+
+数据布局与 Python 一致：每个缓存条目占一对键，`:0` 是索引（一般是 ZSET，RR 用 SET），`:1` 是 `hash_value → 序列化结果` 的 HASH。集群版本用哈希标签保证 `:0` 和 `:1` 落在同一个 slot。get、put、vacuum 的每一步都由单个 Lua 脚本原子执行。
+
+cache 构造函数的 `ttl` 作用于整对键；包装器的 `ttl` 作用于单个 HASH 字段（依赖 Redis 7.4+ / Valkey 9.0+ 的字段过期）。vacuum 负责清掉字段过期后留在索引里的成员。
+
+## 函数身份和键
+
+每个被包装函数必须由调用方传入一个稳定的名称，例如 `catalog:get-product:v1`。名称就是函数身份：不做函数名推断，不把运行时源码算进持久指纹，因为转译、压缩会改源码，相同源码也可能闭包捕获不同值。调用方改版本时改名称；同一个命名空间里复用同一个名称时，要保证背后的计算和缓存结果可以互换。
+
+- 键对：`SingleKeying` 的键基是 `prefix + key`，同一个 cache 下所有名称共用一对键；`MultipleKeying` 的键基是 `prefix + key + ":" + name`，每个名称一对键。集群版本在可变部分外面加花括号作为哈希标签：`ClusterSingleKeying` 用 `prefix + "{" + key + "}"`，`ClusterMultipleKeying` 用 `prefix + key + ":{" + name + "}"`。每对键末尾固定是 `:0`（索引）和 `:1`（结果哈希）。
+- 哈希子键：指纹始终是“名称 + 过滤后的参数编码”。共用键对时，不同名称落在不同字段，不会互相读到对方的缓存；同名同参数的调用跨进程能命中。
+- `this` 默认不进哈希；影响结果的接收者状态要放进名称、改用显式参数或自定义 Hasher。
+- 键名片段校验：`prefix`、keying 的 `key` 和包装名称都不能包含 `* ? [ ] \ { }`，名称不能为空；违反时抛 `Error`。
+
+## 参数编码和 excludes
+
+默认参数编码直接用 `JSON.stringify` 处理参数数组（排除路径处理之后），不做特殊标记。下面的情况会丢失区别或报错，由文档向开发者说明，需要时改用自定义 Hasher：
+
+- 数组里的 `undefined`、`NaN`、`±Infinity` 都会变成 `null`，和显式的 `null` 无法区分；
+- 对象里值为 `undefined` 的属性会被丢掉；函数和 Symbol 属性也会被丢掉；
+- `-0` 和 `0` 编码相同；
+- `bigint`、循环引用会抛错；
+- 对象属性按插入顺序输出，但整数形式的键会排到前面；带 `toJSON` 的对象和 `Date` 会按 `toJSON` 的结果参与编码。
+
+`excludes` 是路径数组，路径从调用参数数组出发：
+
+- `[[1]]` 排除整个第二个参数；
+- `[[0, "session"]]` 排除第一个对象参数的 `session` 字段；
+- `[[0, "opts", "token"]]` 可以继续往下一层，数组元素用数字下标。
+
+实现沿路径做浅拷贝再删除，不改动原参数；被包装函数照常拿到完整原始参数。路径在包装时校验（非空，每段是字符串或非负整数，否则抛 `TypeError`）；某次调用里路径不存在就跳过，不当错误。
+
+## 结果序列化和未命中
+
+Serializer 的形态是：
+
+```ts
+interface Serializer {
+  serialize(value: unknown): string | Uint8Array;
+  deserialize(data: Uint8Array): unknown;
+}
+```
+
+适配器把从 Redis 读到的值统一归一化成 `Uint8Array` 交给 `deserialize`。未命中由 Redis 的空回复在读取层判断，不调用反序列化，所以任何可缓存结果都不会和未命中混淆。
+
+默认序列化器是 JSON，用 `TextEncoder`/`TextDecoder` 做 UTF-8 转换。默认 JSON 覆盖 JSON 能往返的值；顶层 `undefined`、函数、Symbol 序列化不出字节，`bigint`、循环引用会抛错，`NaN`/`±Infinity` 变成 `null`，`Date` 变成 ISO 字符串，二进制和特殊类型需要自定义 Serializer。这些风险写进面向开发者的文档。
+
+序列化和反序列化失败直接抛给调用方：写入前失败就不写缓存，读取时解码失败就当错误抛出，不当作未命中，也不悄悄跳过。
+
+## 客户端适配器
+
+第一个适配器是 node-redis（npm 包 `redis`）。入口是显式适配器工厂 `createNodeRedisAdapter(client)`，从子路径 `redis-func-cache/adapters/node-redis` 导出；主入口不导入 `redis`，`redis` 声明为可选 peerDependency，开发依赖里安装供集成测试使用。cache 只接收适配器，不猜客户端类型。
+
+- 适配器不负责建立连接，要求调用方先 `connect()` 好客户端再传入；客户端未连接按后端错误处理。
+- 脚本执行用 `EVALSHA`，收到 `NOSCRIPT` 时改用 `EVAL` 重试并记住已加载脚本；普通连接错误照常抛出，不做重试。
+- 值回复统一归一化成 `Uint8Array`；空回复单独识别为未命中。
+- 适配器把客户端命令抛出的错误原样抛出，不包装成新类型。cache 把适配器命令调用抛出的任何错误当作后端错误；序列化错误发生在适配器调用之外，不受影响。
+
+`ignoreBackendErrors: true` 时，读错误当作未命中并继续执行函数，写错误丢弃写入并照常返回函数结果，同时用 `console.error` 打一条错误，不提供额外的 logger 选项。默认 `false`，错误直接抛给调用方。
+
+## 公开 API
+
+创建 cache：
+
+```ts
+const cache = new FuncCache({
+  adapter,
+  prefix: "func-cache:",
+  maxsize: 1024,
+  ttl: 3600,
+  updateTtl: true,
+  policy: lruPolicy,
+  serializer: jsonSerializer,
+  ignoreBackendErrors: false,
+});
+```
+
+默认值沿用 Python：`prefix = "func-cache:"`、`maxsize = 1024`、`ttl = 3600`（秒）、`updateTtl = true`、`ignoreBackendErrors = false`、JSON 序列化、默认策略 `lruPolicy`。这些字段实例上可读可改，每次调用读当前值。
+
+包装函数是主要入口：
+
+```ts
+const cached = cache.wrap("catalog:get-product:v1", fn, options);
+```
+
+异步适配器下，包装器接受普通函数和返回 Promise 的函数，保留参数类型和 `this`，返回 `Promise<Awaited<R>>`。抛异常或 Promise 被拒绝时不写缓存。
+
+包装选项只保留这几个角色，命名用 camelCase：
+
+- `serializer`：结果序列化器；
+- `excludes`：排除路径数组；
+- `ttl`：字段级 TTL；
+- `updateTtl`：覆盖 cache 级的 `updateTtl`；
+- `writeOnly`：照常执行函数并写缓存，只是不先读缓存。
+
+其余写在同一个选项对象里的键原样 JSON 编码进保留选项 ARGV，由需要它的策略自己解释（如 `cost`、`reject_p`），包装器不做键名校验。
+
+策略用位置参数组合：`new Policy(keying, hasher, scripts)`。内置预设导出为共享实例，覆盖 LRU、LRU-T、LRU-TR、LFU、FIFO、FIFO-T、MRU、RR、GDSF、Hyperbolic，每种策略都带 single、multiple、cluster、cluster-multiple 四种键型组合。默认策略是 `lruTPolicy`，与 Python 的默认策略一致。
+
+维护操作挂在 cache 上，不带名称参数，作用于这个 cache 下全部名称的键对：`purge(batchSize?)`、`vacuum(batchSize?)`、`getSize()`。SingleKeying 下各名称本来就共用一对键，按名称清没有可靠边界；改名换版本后旧名称的条目变成不可达，交给淘汰或 TTL 自然消失，需要立刻清空就整缓存 purge。
+
+公开导出放在主入口 `redis-func-cache`：`FuncCache`、`Policy`、`SingleKeying`、可配置的哈希类 `JsonHasher`（算法选 md5/sha1/sha256/sha512，摘要编码选 hex/base64）、`LruScripts`、`lruPolicy`、`jsonSerializer` 和异常类 `BaseCacheError`、`CacheMissError`。默认哈希是 JSON 参数加 SHA-256 十六进制，不移植 Python 的预设矩阵。适配器从子路径导出。
+
+## Lua 和打包
+
+Lua 文本放在普通 TS 模块里导出字符串，每个脚本只保留一份可编辑源。源码按 Node 22.18 原生类型剥离和 Bun 的要求写：不用 enum、namespace，相对导入带 `.ts` 扩展名。库直接发布 TS 源码，没有构建步骤。
+
+get/put 的 ARGV 协议沿用 Python：`ext_args` 从 `ARGV[7]` 开始，保留选项 JSON 放在最后；用协议测试钉住这个顺序。移值 Python 脚本时保留 `unpack` 分批和 vacuum 游标终止等已知约束。
+
+## 测试方式
+
+集成测试用测试辅助通过 `Bun.spawn` 调用 docker CLI，起本地已有的 `redis:alpine` 镜像，动态取端口并在结束时清理，不引入 testcontainers。只跟踪最新稳定版，字段 TTL 用最新 Redis 和 Valkey 验证；三节点集群也沿用同一套 docker 调用。CI 继续用 Bun 跑检查和测试，Node 22.18 原生类型剥离和打包器通过打包验证跑一遍 Lua 调用。
