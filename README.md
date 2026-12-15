@@ -7,9 +7,8 @@
 
 🚧 Work in progress. Source layout mirrors the Python package one-to-one under `src/`
 (`cache`, `policies`, `keying`, `hashing`, `scripts`, `serializers`, `handler`,
-`fingerprint`, `adapters`, `lua/`, `exceptions`, `constants`) — each stub documents the
-invariants it must keep. See [AGENTS.md](AGENTS.md) for porting rules and the reference
-implementation at `D:\Develop\redis_func_cache` (or the upstream GitHub repo).
+`fingerprint`, `adapters`, `lua/`, `exceptions`, `constants`), ported from the upstream
+[redis_func_cache](https://github.com/tanbro/redis_func_cache) (Python).
 
 The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
 Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
