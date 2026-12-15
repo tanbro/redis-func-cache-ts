@@ -42,6 +42,9 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if [[ "$VERSION" =~ - ]]; then echo "tag=alpha" >> "$GITHUB_OUTPUT"; else echo "tag=latest" >> "$GITHUB_OUTPUT"; fi
-      - run: npm publish --provenance --tag ${{ steps.disttag.outputs.tag }}
+      # stage-only trusted publisher (npm's recommended stronger-security
+      # default): releases go through npm's staged review instead of
+      # publishing directly. `npm publish` here would 403.
+      - run: npm stage publish --provenance --tag ${{ steps.disttag.outputs.tag }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
