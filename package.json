@@ -1,6 +1,6 @@
 {
   "name": "redis-func-cache",
-  "version": "0.0.1-alpha.1",
+  "version": "0.0.1-alpha.2",
   "description": "Decorators that cache function results in Redis/Valkey — TypeScript port of redis_func_cache",
   "type": "module",
   "license": "BSD-3-Clause",
