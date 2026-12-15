@@ -35,6 +35,13 @@ jobs:
         with:
           node-version: "latest"
           registry-url: "https://registry.npmjs.org/"
-      - run: npm publish --provenance
+      # Prerelease versions must never land on the "latest" tag (it would
+      # hijack plain `npm install <pkg>`); publish them under "alpha".
+      - name: Resolve dist-tag
+        id: disttag
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [[ "$VERSION" =~ - ]]; then echo "tag=alpha" >> "$GITHUB_OUTPUT"; else echo "tag=latest" >> "$GITHUB_OUTPUT"; fi
+      - run: npm publish --provenance --tag ${{ steps.disttag.outputs.tag }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
