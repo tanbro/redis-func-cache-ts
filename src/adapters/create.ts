@@ -136,8 +136,9 @@ export async function resolveAdapter(
         `pass an explicit "family" option to disambiguate`,
     );
   }
-  if (hits.length === 0) {
+  const [hit] = hits;
+  if (hit === undefined) {
     throw unsupportedError(client, installed);
   }
-  return hits[0]!.create(client);
+  return hit.create(client);
 }

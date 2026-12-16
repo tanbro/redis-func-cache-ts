@@ -125,6 +125,26 @@ Cache misses are detected from the raw Redis nil reply before `deserialize` is c
 results do not need a reserved sentinel value. Serialization and deserialization errors
 propagate to the caller.
 
+## Named serializers
+
+Instead of a custom object, `serializer` accepts a name in the places that take one —
+`FuncCache.create({ serializer })` and `wrap(..., { serializer })`. Custom serializers
+remain welcome everywhere a serializer is taken, either as an object with
+`serialize`/`deserialize` methods or built from a function pair with `defineSerializer`.
+
+- `json` — the built-in default, always available.
+- `superjson` — JSON-compatible text that preserves `Date`, `Map`, `Set`, `BigInt`, `RegExp`,
+  `NaN`/`±Infinity`. Requires the optional dependency `superjson`.
+- `msgpack` — MessagePack bytes via `@msgpack/msgpack`; preserves `Date`. Requires the optional
+  dependency `@msgpack/msgpack`.
+- `cbor` — CBOR bytes via `cbor-x`; preserves `Date`, `Map`, `Set`, `BigInt`. Requires the
+  optional dependency `cbor-x`.
+
+Optional dependencies are declared as optional peer dependencies: nothing is pulled in unless
+you install it yourself, and the named format works once its package is present. Unknown names
+fail immediately (`create` before connecting, `wrap` synchronously); a known name whose package
+is missing fails with an install hint when the serializer is resolved.
+
 ## Tooling
 
 Development and tests run on Node.js: Vitest for tests, the native TypeScript 7 `tsc` for type

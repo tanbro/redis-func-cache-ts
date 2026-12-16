@@ -100,7 +100,18 @@ export {
   type ScriptArgument,
   type ScriptText,
 } from "./scripts.ts";
-export { encodedToBytes, jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
+export {
+  defineSerializer,
+  encodedToBytes,
+  isSerializerName,
+  jsonSerializer,
+  resolveSerializer,
+  SERIALIZER_NAMES,
+  type Encoded,
+  type Serializer,
+  type SerializerName,
+  type SerializerSelection,
+} from "./serializers.ts";
 export {
   FuncCache,
   type ClientFactory,

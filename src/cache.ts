@@ -15,7 +15,16 @@ import { validateKeyFragment } from "./keying.ts";
 import type { Handler, HandlerContext } from "./handler.ts";
 import { Policy, lruTPolicy, type Located } from "./policies/index.ts";
 import { encodeOptions, type OptionsMap } from "./scripts.ts";
-import { encodedToBytes, jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
+import {
+  encodedToBytes,
+  isSerializerName,
+  jsonSerializer,
+  resolveSerializer,
+  SERIALIZER_NAMES,
+  type Encoded,
+  type Serializer,
+  type SerializerSelection,
+} from "./serializers.ts";
 
 export type ClientFactory = () => Client | Promise<Client>;
 
@@ -29,13 +38,15 @@ export interface FuncCacheOptions {
   ttl?: number;
   updateTtl?: boolean;
   policy?: Policy;
-  serializer?: Serializer;
+  /** A serializer instance, or the name of one in the registry. */
+  serializer?: SerializerSelection;
   handler?: Handler;
   ignoreBackendErrors?: boolean;
 }
 
 export interface WrapOptions {
-  serializer?: Serializer;
+  /** A serializer instance, or the name of one in the registry. */
+  serializer?: SerializerSelection;
   excludes?: Excludes;
   ttl?: number;
   updateTtl?: boolean;
@@ -150,7 +161,12 @@ export class FuncCache {
     if (options.ttl !== undefined) this.ttl = options.ttl;
     if (options.updateTtl !== undefined) this.updateTtl = options.updateTtl;
     if (options.policy !== undefined) this.policy = options.policy;
-    if (options.serializer !== undefined) this.serializer = options.serializer;
+    if (options.serializer !== undefined) {
+      if (typeof options.serializer === "string") {
+        throw new TypeError("named serializer must be resolved via FuncCache.create");
+      }
+      this.serializer = options.serializer;
+    }
     if (options.handler !== undefined) this.handler = options.handler;
     if (options.ignoreBackendErrors !== undefined) {
       this.ignoreBackendErrors = options.ignoreBackendErrors;
@@ -168,6 +184,16 @@ export class FuncCache {
       options.client !== undefined && options.client !== null
         ? await resolveAdapter(options.client, options.family)
         : null;
+    if (typeof options.serializer === "string") {
+      if (!isSerializerName(options.serializer)) {
+        throw new TypeError(
+          `unknown serializer ${JSON.stringify(options.serializer)}, expected one of: ${SERIALIZER_NAMES.join(", ")}`,
+        );
+      }
+      // Named selection fails fast at creation, like the adapter probe.
+      const serializer = await resolveSerializer(options.serializer);
+      return new FuncCache({ ...options, serializer }, adapter);
+    }
     return new FuncCache(options, adapter);
   }
 
@@ -257,13 +283,27 @@ export class FuncCache {
       throw new TypeError("options must be an object");
     }
     if (options.excludes !== undefined) validateExcludes(options.excludes);
-    if (options.serializer !== undefined) validateSerializer(options.serializer);
+    // Named selections validate the name eagerly; the optional package is
+    // imported (memoized) on first call — module resolution in ESM is async.
+    let serializerInstance: Serializer | undefined;
+    let serializerPromise: Promise<Serializer> | undefined;
+    if (options.serializer !== undefined) {
+      if (typeof options.serializer === "string") {
+        if (!isSerializerName(options.serializer)) {
+          throw new TypeError(
+            `unknown serializer ${JSON.stringify(options.serializer)}, expected one of: ${SERIALIZER_NAMES.join(", ")}`,
+          );
+        }
+        serializerPromise = resolveSerializer(options.serializer);
+      } else {
+        serializerInstance = validateSerializer(options.serializer);
+      }
+    }
     const fieldTtl = validateFieldTtl(options.ttl);
     if (options.updateTtl !== undefined) validateBoolean("updateTtl", options.updateTtl);
     if (options.writeOnly !== undefined) validateBoolean("writeOnly", options.writeOnly);
 
     const excludes = options.excludes;
-    const serializer = options.serializer;
     const wrapHandler = options.handler;
     const updateTtlOverride = options.updateTtl;
     const writeOnly = options.writeOnly ?? false;
@@ -274,7 +314,8 @@ export class FuncCache {
       this: ThisParameterType<F>,
       ...args: Parameters<F>
     ): Promise<Awaited<ReturnType<F>>> {
-      const effectiveSerializer = serializer ?? cache.serializer;
+      const effectiveSerializer =
+        serializerInstance ?? (serializerPromise ? await serializerPromise : cache.serializer);
       const effectiveUpdateTtl = updateTtlOverride ?? cache.updateTtl;
       const handler = wrapHandler ?? cache.handler;
       const filteredArgs = applyExcludes(args, excludes);
