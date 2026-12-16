@@ -20,7 +20,7 @@ describe("integration: node-redis client pool", () => {
   });
 
   it("caches and runs maintenance through a pooled client", async () => {
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       client: pool,
       prefix: "pool:",
       policy: lruMultiplePolicy,
@@ -45,7 +45,7 @@ describe("integration: node-redis client pool", () => {
     const lazyPool = createClientPool({ url: server.url }, { minimum: 1, maximum: 4 });
     lazyPool.on("error", () => {});
     try {
-      const cache = new FuncCache({
+      const cache = await FuncCache.create({
         factory: async () => {
           if (!lazyPool.isOpen) await lazyPool.connect();
           return lazyPool;

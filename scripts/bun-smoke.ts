@@ -9,7 +9,7 @@ try {
   client.on("error", () => {});
   await client.connect();
   try {
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       client,
       prefix: "bun-smoke:",
     });

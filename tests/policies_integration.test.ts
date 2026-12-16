@@ -21,11 +21,11 @@ describe("integration: eviction policies", () => {
   let client: ReturnType<typeof createClient>;
   let rootPrefix: string;
 
-  const makeCache = (
+  const makeCache = async (
     suffix: string,
     options: Omit<Partial<FuncCacheOptions>, "client" | "prefix">,
-  ): FuncCache =>
-    new FuncCache({
+  ): Promise<FuncCache> =>
+    await FuncCache.create({
       client,
       prefix: `${rootPrefix}${suffix}:`,
       ...options,
@@ -52,7 +52,7 @@ describe("integration: eviction policies", () => {
   }
 
   it("evicts lowest frequency under LFU", async () => {
-    const cache = makeCache("lfu", { policy: lfuPolicy, maxsize: 2 });
+    const cache = await makeCache("lfu", { policy: lfuPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("lfu", countingFn(runs));
     await wrapped(1);
@@ -66,7 +66,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("evicts oldest insertion under FIFO regardless of reads", async () => {
-    const cache = makeCache("fifo", { policy: fifoPolicy, maxsize: 2 });
+    const cache = await makeCache("fifo", { policy: fifoPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("fifo", countingFn(runs));
     await wrapped(1);
@@ -80,7 +80,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("evicts the most recently used entry under MRU", async () => {
-    const cache = makeCache("mru", { policy: mruPolicy, maxsize: 2 });
+    const cache = await makeCache("mru", { policy: mruPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("mru", countingFn(runs));
     await wrapped(1);
@@ -93,7 +93,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("evicts a random entry under RR while keeping capacity", async () => {
-    const cache = makeCache("rr", { policy: rrPolicy, maxsize: 2 });
+    const cache = await makeCache("rr", { policy: rrPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("rr", countingFn(runs));
     await wrapped(1);
@@ -109,7 +109,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("scores GDSF by cost and validates the cost option", async () => {
-    const cache = makeCache("gdsf", { policy: gdsfPolicy, maxsize: 2 });
+    const cache = await makeCache("gdsf", { policy: gdsfPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const cheap = cache.wrap("cheap", countingFn(runs), { cost: 1 });
     const expensive = cache.wrap("expensive", countingFn(runs), { cost: 100 });
@@ -122,13 +122,13 @@ describe("integration: eviction policies", () => {
     expect(await cheap(2)).toBe(2);
     expect(runs.get(2)).toBe(2);
 
-    const badCache = makeCache("gdsf-bad", { policy: gdsfPolicy });
+    const badCache = await makeCache("gdsf-bad", { policy: gdsfPolicy });
     const bad = badCache.wrap("bad", async () => 1, { cost: 0 });
     await expect(bad()).rejects.toThrow(Error);
   });
 
   it("keeps frequently accessed entries under Hyperbolic", async () => {
-    const cache = makeCache("hyperbolic", {
+    const cache = await makeCache("hyperbolic", {
       policy: hyperbolicPolicy,
       maxsize: 2,
     });
@@ -145,7 +145,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("evicts by last access time under LRU-T", async () => {
-    const cache = makeCache("lru-t", { policy: lruTPolicy, maxsize: 2 });
+    const cache = await makeCache("lru-t", { policy: lruTPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("lru-t", countingFn(runs));
     await wrapped(1);
@@ -162,7 +162,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("evicts by insertion time under FIFO-T", async () => {
-    const cache = makeCache("fifo-t", { policy: fifoTPolicy, maxsize: 2 });
+    const cache = await makeCache("fifo-t", { policy: fifoTPolicy, maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = cache.wrap("fifo-t", countingFn(runs));
     await wrapped(1);
@@ -179,7 +179,7 @@ describe("integration: eviction policies", () => {
   });
 
   it("supports random admission in LRU-TR via reject_p", async () => {
-    const rejectAll = makeCache("lru-tr-reject", { policy: lruTrPolicy });
+    const rejectAll = await makeCache("lru-tr-reject", { policy: lruTrPolicy });
     let runs = 0;
     const rejecting = rejectAll.wrap(
       "reject-all",
@@ -194,7 +194,7 @@ describe("integration: eviction policies", () => {
     expect(runs).toBe(2);
     expect(await rejectAll.getSize()).toBe(0);
 
-    const admitAll = makeCache("lru-tr-admit", {
+    const admitAll = await makeCache("lru-tr-admit", {
       policy: lruTrPolicy,
       maxsize: 2,
     });
@@ -214,7 +214,7 @@ describe("integration: eviction policies", () => {
     expect(await wrapped(2)).toBe(2);
     expect(counts.get(2)).toBe(2);
 
-    const badCache = makeCache("lru-tr-bad", { policy: lruTrPolicy });
+    const badCache = await makeCache("lru-tr-bad", { policy: lruTrPolicy });
     const bad = badCache.wrap("bad", async () => 1, { reject_p: 2 });
     await expect(bad()).rejects.toThrow(Error);
   });

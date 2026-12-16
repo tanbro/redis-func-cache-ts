@@ -9,7 +9,7 @@ if (!url || !prefix || !name || argText === undefined) {
 const client = createClient({ url });
 client.on("error", () => {});
 await client.connect();
-const cache = new FuncCache({
+const cache = await FuncCache.create({
   client,
   prefix,
 });

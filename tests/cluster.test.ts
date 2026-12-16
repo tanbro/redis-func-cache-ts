@@ -25,7 +25,7 @@ describe("integration: three-node redis cluster", () => {
   });
 
   it("runs cluster single keying with same-slot key pairs", async () => {
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       client,
       prefix: `${rootPrefix}single:`,
       policy: lruClusterPolicy,
@@ -45,7 +45,7 @@ describe("integration: three-node redis cluster", () => {
   });
 
   it("runs cluster multiple keying with scan, vacuum and batched purge", async () => {
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       client,
       prefix: `${rootPrefix}multiple:`,
       policy: lruClusterMultiplePolicy,
@@ -71,7 +71,7 @@ describe("integration: three-node redis cluster", () => {
   });
 
   it("vacuums expired-field ghosts on the cluster", async () => {
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       client,
       prefix: `${rootPrefix}ghost:`,
       policy: lruClusterPolicy,

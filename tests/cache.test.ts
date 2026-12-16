@@ -1,27 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { FakeAdapter, FakeNodeRedisClient } from "./_fake_adapter.ts";
-import { FuncCache } from "../src/cache.ts";
+import { FuncCache, type FuncCacheOptions } from "../src/cache.ts";
 import { jsonSerializer, type Serializer } from "../src/serializers.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "../src/constants.ts";
 import { lruPolicy, lruTPolicy } from "../src/policies/index.ts";
 
-function makeCache(
+async function makeCache(
   adapter = new FakeAdapter(),
-  options: Partial<ConstructorParameters<typeof FuncCache>[0]> = {},
-) {
-  return new FuncCache({ client: new FakeNodeRedisClient(adapter), policy: lruPolicy, ...options });
+  options: Partial<FuncCacheOptions> = {},
+): Promise<FuncCache> {
+  return FuncCache.create({
+    client: new FakeNodeRedisClient(adapter),
+    policy: lruPolicy,
+    ...options,
+  });
 }
 
 describe("FuncCache construction and validation", () => {
-  it("applies defaults and keeps fields mutable", () => {
-    const cache = makeCache();
+  it("applies defaults and keeps fields mutable", async () => {
+    const cache = await makeCache();
     expect(cache.prefix).toBe(DEFAULT_PREFIX);
     expect(cache.maxsize).toBe(DEFAULT_MAXSIZE);
     expect(cache.ttl).toBe(DEFAULT_TTL);
     expect(cache.updateTtl).toBe(true);
     expect(cache.ignoreBackendErrors).toBe(false);
     expect(cache.serializer).toBe(jsonSerializer);
-    expect(new FuncCache({ client: new FakeNodeRedisClient() }).policy).toBe(lruTPolicy);
+    expect((await FuncCache.create({ client: new FakeNodeRedisClient() })).policy).toBe(lruTPolicy);
     cache.maxsize = 5;
     cache.ttl = 10;
     cache.updateTtl = false;
@@ -34,32 +38,42 @@ describe("FuncCache construction and validation", () => {
     expect(cache.prefix).toBe("custom:");
   });
 
-  it("validates constructor options", () => {
-    expect(() => new FuncCache(undefined as never)).toThrow(TypeError);
-    expect(() => new FuncCache({ client: null as never })).toThrow(TypeError);
-    expect(() => new FuncCache({})).toThrow(TypeError);
-    expect(() => new FuncCache({ client: {} as never })).toThrow(TypeError);
-    expect(
-      () =>
-        new FuncCache({
-          client: new FakeNodeRedisClient(),
-          factory: () => new FakeNodeRedisClient(),
-        }),
-    ).toThrow(TypeError);
-    expect(() => new FuncCache({ factory: "no" as never })).toThrow(TypeError);
-    expect(() => makeCache(undefined, { maxsize: 0 })).toThrow(Error);
-    expect(() => makeCache(undefined, { maxsize: -1 })).toThrow(Error);
-    expect(() => makeCache(undefined, { ttl: 0 })).toThrow(Error);
-    expect(() => makeCache(undefined, { ttl: "60" as never })).toThrow(TypeError);
-    expect(() => makeCache(undefined, { updateTtl: "yes" as never })).toThrow(TypeError);
-    expect(() => makeCache(undefined, { ignoreBackendErrors: 1 as never })).toThrow(TypeError);
-    expect(() => makeCache(undefined, { prefix: "bad*" })).toThrow(Error);
-    expect(() => makeCache(undefined, { policy: {} as never })).toThrow(TypeError);
-    expect(() => makeCache(undefined, { serializer: {} as never })).toThrow(TypeError);
+  it("validates constructor options", async () => {
+    await expect(FuncCache.create(undefined as never)).rejects.toThrow(TypeError);
+    await expect(FuncCache.create({ client: null as never })).rejects.toThrow(TypeError);
+    await expect(FuncCache.create({})).rejects.toThrow(TypeError);
+    await expect(FuncCache.create({ client: {} as never })).rejects.toThrow(TypeError);
+    await expect(
+      FuncCache.create({
+        client: new FakeNodeRedisClient(),
+        factory: () => new FakeNodeRedisClient(),
+      }),
+    ).rejects.toThrow(TypeError);
+    await expect(FuncCache.create({ factory: "no" as never })).rejects.toThrow(TypeError);
+    await expect(makeCache(undefined, { maxsize: 0 })).rejects.toThrow(Error);
+    await expect(makeCache(undefined, { maxsize: -1 })).rejects.toThrow(Error);
+    await expect(makeCache(undefined, { ttl: 0 })).rejects.toThrow(Error);
+    await expect(makeCache(undefined, { ttl: "60" as never })).rejects.toThrow(TypeError);
+    await expect(makeCache(undefined, { updateTtl: "yes" as never })).rejects.toThrow(TypeError);
+    await expect(makeCache(undefined, { ignoreBackendErrors: 1 as never })).rejects.toThrow(
+      TypeError,
+    );
+    await expect(makeCache(undefined, { prefix: "bad*" })).rejects.toThrow(Error);
+    await expect(makeCache(undefined, { policy: {} as never })).rejects.toThrow(TypeError);
+    await expect(makeCache(undefined, { serializer: {} as never })).rejects.toThrow(TypeError);
   });
 
-  it("validates wrap arguments at wrap time", () => {
-    const cache = makeCache();
+  it("rejects wrong family declarations loudly", async () => {
+    await expect(
+      FuncCache.create({ client: new FakeNodeRedisClient(), family: "ioredis" as never }),
+    ).rejects.toThrow(TypeError);
+    await expect(FuncCache.create({ client: {} as never, family: "node-redis" })).rejects.toThrow(
+      TypeError,
+    );
+  });
+
+  it("validates wrap arguments at wrap time", async () => {
+    const cache = await makeCache();
     const fn = () => 1;
     expect(() => cache.wrap("", fn)).toThrow(Error);
     expect(() => cache.wrap("bad{name}", fn)).toThrow(Error);
@@ -78,7 +92,7 @@ describe("FuncCache.wrap", () => {
   it("resolves factory once per wrapped call and reuses it for read and write", async () => {
     const adapters: FakeAdapter[] = [];
     let factoryCalls = 0;
-    const cache = new FuncCache({
+    const cache = await FuncCache.create({
       policy: lruPolicy,
       factory: async () => {
         factoryCalls += 1;
@@ -97,14 +111,14 @@ describe("FuncCache.wrap", () => {
     await cache.vacuum();
     expect(factoryCalls).toBe(4);
 
-    const bad = new FuncCache({ factory: () => null as never });
+    const bad = await FuncCache.create({ factory: () => null as never });
     const badWrapped = bad.wrap("bad-factory", async () => 1);
     await expect(badWrapped()).rejects.toThrow(TypeError);
   });
 
   it("caches sync and async function results by name and args", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     let calls = 0;
     const wrapped = cache.wrap("catalog:add", async (a: number, b: number) => {
       calls += 1;
@@ -129,7 +143,7 @@ describe("FuncCache.wrap", () => {
   });
 
   it("keeps entries separate for different names even with identical function source", async () => {
-    const cache = makeCache();
+    const cache = await makeCache();
     const makeFn = () => async (x: number) => x + 1;
     const a = cache.wrap("same-source:a", makeFn());
     const b = cache.wrap("same-source:b", makeFn());
@@ -140,7 +154,7 @@ describe("FuncCache.wrap", () => {
   });
 
   it("preserves the receiver on a cache miss", async () => {
-    const cache = makeCache();
+    const cache = await makeCache();
     const wrapped = cache.wrap("receiver", function (this: { factor: number }, x: number) {
       return this.factor * x;
     });
@@ -150,7 +164,7 @@ describe("FuncCache.wrap", () => {
 
   it("does not write when the function throws or rejects, and propagates the error", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     let attempts = 0;
     const wrapped = cache.wrap("errors", async (x: number) => {
       attempts += 1;
@@ -165,7 +179,7 @@ describe("FuncCache.wrap", () => {
 
   it("applies exclude paths to keying without touching the original args", async () => {
     let calls = 0;
-    const cache = makeCache();
+    const cache = await makeCache();
     const wrapped = cache.wrap(
       "excludes",
       async (input: { id: string; session: string }) => {
@@ -183,7 +197,7 @@ describe("FuncCache.wrap", () => {
 
   it("skips reads in writeOnly mode but still writes the entry", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     let calls = 0;
     const writeOnly = cache.wrap(
       "write-only",
@@ -208,7 +222,7 @@ describe("FuncCache.wrap", () => {
 
   it("passes extra options as reserved options JSON and overrides per wrapper", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter, { ttl: 60, updateTtl: true });
+    const cache = await makeCache(adapter, { ttl: 60, updateTtl: true });
     const wrapped = cache.wrap("opts", async (x: number) => x, {
       cost: 2.5,
       ttl: 30,
@@ -227,7 +241,7 @@ describe("FuncCache.wrap", () => {
 
   it("uses the wrapper serializer and propagates serializer errors", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     const serializer: Serializer = {
       serialize(value) {
         return `v:${String(value)}`;
@@ -258,7 +272,7 @@ describe("FuncCache.wrap", () => {
 
   it("propagates decode errors even when ignoreBackendErrors is on", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter, { ignoreBackendErrors: true });
+    const cache = await makeCache(adapter, { ignoreBackendErrors: true });
     const wrapped = cache.wrap("bad-decode", async () => 1);
     await wrapped();
     // Corrupt the stored JSON bytes.
@@ -269,7 +283,7 @@ describe("FuncCache.wrap", () => {
 
   it("handles backend errors according to ignoreBackendErrors", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     let calls = 0;
     const wrapped = cache.wrap("backend", async (x: number) => {
       calls += 1;
@@ -290,7 +304,7 @@ describe("FuncCache.wrap", () => {
     try {
       adapter.failRead = true;
       adapter.failWrite = true;
-      const ignoring = makeCache(adapter, { ignoreBackendErrors: true });
+      const ignoring = await makeCache(adapter, { ignoreBackendErrors: true });
       const wrappedIgnoring = ignoring.wrap("backend-ignore", async (x: number) => {
         calls += 1;
         return x + 100;
@@ -304,7 +318,7 @@ describe("FuncCache.wrap", () => {
 
   it("validates non-JSON extra options before running the function on the read path", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     let calls = 0;
     const wrapped = cache.wrap(
       "bad-options",
@@ -320,7 +334,7 @@ describe("FuncCache.wrap", () => {
 
   it("exposes cache-wide purge, vacuum and getSize", async () => {
     const adapter = new FakeAdapter();
-    const cache = makeCache(adapter);
+    const cache = await makeCache(adapter);
     const wrapped = cache.wrap("maint", async (x: number) => x);
     await wrapped(1);
     await wrapped(2);

@@ -7,7 +7,7 @@
  * in the options object is JSON-encoded for the policy that names it.
  */
 
-import { createAdapter, type Client } from "./adapters/create.ts";
+import { resolveAdapter, type Client, type ClientFamily } from "./adapters/create.ts";
 import type { AsyncAdapter } from "./adapters/index.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "./constants.ts";
 import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
@@ -20,6 +20,8 @@ export type ClientFactory = () => Client | Promise<Client>;
 
 export interface FuncCacheOptions {
   client?: Client;
+  /** Explicit client family, skipping detection (still verified by probe). */
+  family?: ClientFamily;
   factory?: ClientFactory;
   prefix?: string;
   maxsize?: number;
@@ -97,8 +99,11 @@ function collectPolicyOptions(options: WrapOptions): OptionsMap {
 }
 
 export class FuncCache {
-  private readonly fixedAdapter?: AsyncAdapter;
-  private readonly factory?: ClientFactory;
+  /** Fixed-client mode: resolved once by {@link FuncCache.create}, held here. */
+  readonly #adapter: AsyncAdapter | null;
+  /** Factory (pool) mode: adapter is resolved per call, never memoized. */
+  readonly #factory?: ClientFactory;
+  readonly #family?: ClientFamily;
   private _prefix = DEFAULT_PREFIX;
   private _maxsize = DEFAULT_MAXSIZE;
   private _ttl = DEFAULT_TTL;
@@ -107,7 +112,7 @@ export class FuncCache {
   private _policy: Policy = lruTPolicy;
   private _serializer: Serializer = jsonSerializer;
 
-  constructor(options: FuncCacheOptions) {
+  private constructor(options: FuncCacheOptions, adapter: AsyncAdapter | null) {
     if (options === null || typeof options !== "object") {
       throw new TypeError("options must be an object");
     }
@@ -119,14 +124,12 @@ export class FuncCache {
     if (!hasClient && !hasFactory) {
       throw new TypeError("client or factory is required");
     }
-    if (hasClient) {
-      this.fixedAdapter = createAdapter(options.client);
-    } else {
-      if (typeof options.factory !== "function") {
-        throw new TypeError("factory must be a function");
-      }
-      this.factory = options.factory;
+    if (typeof options.factory !== "function") {
+      throw new TypeError("factory must be a function");
     }
+    this.#factory = options.factory;
+    if (options.family !== undefined) this.#family = options.family;
+    this.#adapter = adapter;
     if (options.prefix !== undefined) this.prefix = options.prefix;
     if (options.maxsize !== undefined) this.maxsize = options.maxsize;
     if (options.ttl !== undefined) this.ttl = options.ttl;
@@ -138,9 +141,23 @@ export class FuncCache {
     }
   }
 
+  /**
+   * Sole construction entry. With a fixed `client`, the adapter is resolved
+   * here (wrong clients fail immediately, like the Python `__init__`); with
+   * `factory`, resolution is deferred to each call — that is the mode's own
+   * semantics, matching the Python per-call behavior.
+   */
+  static async create(options: FuncCacheOptions): Promise<FuncCache> {
+    const adapter =
+      options.client !== undefined && options.client !== null
+        ? await resolveAdapter(options.client, options.family)
+        : null;
+    return new FuncCache(options, adapter);
+  }
+
   private async resolveAdapter(): Promise<AsyncAdapter> {
-    if (this.fixedAdapter !== undefined) return this.fixedAdapter;
-    return createAdapter(await this.factory!());
+    if (this.#adapter !== null) return this.#adapter;
+    return resolveAdapter(await this.#factory!(), this.#family);
   }
 
   get prefix(): string {

@@ -3,8 +3,8 @@ import { FakeAdapter, FakeNodeRedisClient } from "./_fake_adapter.ts";
 import { FuncCache, type WrapOptions } from "../src/cache.ts";
 import { lruPolicy } from "../src/policies/index.ts";
 
-function makeCache() {
-  return new FuncCache({
+async function makeCache() {
+  return FuncCache.create({
     client: new FakeNodeRedisClient(new FakeAdapter()),
     policy: lruPolicy,
     prefix: "dec:",
@@ -40,7 +40,7 @@ function decorateMethod<This, Args extends unknown[], R>(
 
 describe("FuncCache.decorate", () => {
   it("caches async class methods and preserves the receiver", async () => {
-    const cache = makeCache();
+    const cache = await makeCache();
     async function add(this: { base: number; hits: number }, x: number): Promise<number> {
       this.hits += 1;
       return this.base + x;
@@ -55,7 +55,7 @@ describe("FuncCache.decorate", () => {
   });
 
   it("passes wrapper options through to the decorated method", async () => {
-    const cache = makeCache();
+    const cache = await makeCache();
     let runs = 0;
     async function load(input: { id: string; session: string }): Promise<string> {
       runs += 1;
@@ -69,8 +69,8 @@ describe("FuncCache.decorate", () => {
     expect(runs).toBe(1);
   });
 
-  it("validates the name early and rejects non-method contexts", () => {
-    const cache = makeCache();
+  it("validates the name early and rejects non-method contexts", async () => {
+    const cache = await makeCache();
     expect(() => cache.decorate("")).toThrow(Error);
     const decorator = cache.decorate<unknown, [], number>("dec:x");
     const method = async () => 1;

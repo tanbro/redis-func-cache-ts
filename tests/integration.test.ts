@@ -10,11 +10,11 @@ describe("integration: standalone redis with node-redis adapter", () => {
   let client: ReturnType<typeof createClient>;
   let rootPrefix: string;
 
-  const makeCache = (
+  const makeCache = async (
     suffix: string,
     options: Omit<Partial<FuncCacheOptions>, "client" | "prefix"> = {},
-  ): FuncCache =>
-    new FuncCache({
+  ): Promise<FuncCache> =>
+    await FuncCache.create({
       client,
       prefix: `${rootPrefix}${suffix}:`,
       ...options,
@@ -34,7 +34,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("caches an anonymous function result", async () => {
-    const cache = makeCache("anonymous");
+    const cache = await makeCache("anonymous");
     let runs = 0;
     const wrapped = cache.wrap("anonymous", async (x: number) => {
       runs += 1;
@@ -46,7 +46,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("keeps identical function source separate per cache name", async () => {
-    const cache = makeCache("same-source");
+    const cache = await makeCache("same-source");
     const runs = [0, 0];
     const makeFn = (tag: number) => async (x: number) => {
       runs[tag] = (runs[tag] ?? 0) + 1;
@@ -62,7 +62,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("separates entries by argument value", async () => {
-    const cache = makeCache("args");
+    const cache = await makeCache("args");
     let runs = 0;
     const wrapped = cache.wrap("args", async (a: number, b: { k: string }) => {
       runs += 1;
@@ -76,7 +76,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("hits the cache from another process with the same name and arguments", async () => {
-    const cache = makeCache("cross-process");
+    const cache = await makeCache("cross-process");
     const name = "shared-fn";
     const arg = { id: 5 };
     const wrapped = cache.wrap(name, async (value: { id: number }) => {
@@ -102,7 +102,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   }, 15000);
 
   it("evicts the least recently used entry at maxsize", async () => {
-    const limited = makeCache("eviction", { maxsize: 2 });
+    const limited = await makeCache("eviction", { maxsize: 2 });
     const runs = new Map<number, number>();
     const wrapped = limited.wrap("eviction", async (x: number) => {
       runs.set(x, (runs.get(x) ?? 0) + 1);
@@ -118,7 +118,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("expires the key pair after the cache-level ttl", async () => {
-    const short = makeCache("key-ttl", { ttl: 1 });
+    const short = await makeCache("key-ttl", { ttl: 1 });
     let runs = 0;
     const wrapped = short.wrap("key-ttl", async (x: number) => {
       runs += 1;
@@ -136,7 +136,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("supports writeOnly by executing and writing without reading", async () => {
-    const cache = makeCache("write-only");
+    const cache = await makeCache("write-only");
     const name = "write-only";
     let writeRuns = 0;
     const writer = cache.wrap(
@@ -161,7 +161,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("propagates function errors without caching them", async () => {
-    const cache = makeCache("function-error");
+    const cache = await makeCache("function-error");
     let runs = 0;
     const wrapped = cache.wrap("fn-error", async (x: number) => {
       runs += 1;
@@ -176,7 +176,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("supports cache-wide getSize, vacuum and purge", async () => {
-    const scoped = makeCache("maint");
+    const scoped = await makeCache("maint");
     const wrapped = scoped.wrap("maint", async (x: number) => x);
     await wrapped(1);
     await wrapped(2);
@@ -187,7 +187,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("separates multiple-keying pairs per name and purges in batches", async () => {
-    const cache = makeCache("multiple", { policy: lruMultiplePolicy });
+    const cache = await makeCache("multiple", { policy: lruMultiplePolicy });
     const runs = [0, 0];
     const a = cache.wrap("fn:a", async (x: number) => {
       runs[0] = (runs[0] ?? 0) + 1;
@@ -208,7 +208,7 @@ describe("integration: standalone redis with node-redis adapter", () => {
   });
 
   it("expires hash fields and vacuum removes ghost index members", async () => {
-    const cache = makeCache("field-ttl");
+    const cache = await makeCache("field-ttl");
     const [, valueKey] = cache.policy.calcKeyPair(cache.prefix, "field-ttl");
     let runs = 0;
     const wrapped = cache.wrap(
