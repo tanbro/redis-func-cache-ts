@@ -99,20 +99,22 @@ export async function startRedisCluster(): Promise<RedisClusterServer> {
   };
   try {
     const deadline = Date.now() + 10000;
-    for (;;) {
-      const ping = await runDocker([
-        "exec",
-        containerId,
-        "redis-cli",
-        "-p",
-        String(ports[0]),
-        "ping",
-      ]);
-      if (ping.code === 0 && ping.stdout.trim() === "PONG") break;
-      if (Date.now() > deadline) {
-        throw new Error(`cluster nodes did not start: ${ping.stderr.trim()}`);
+    for (const port of ports) {
+      for (;;) {
+        const ping = await runDocker([
+          "exec",
+          containerId,
+          "redis-cli",
+          "-p",
+          String(port),
+          "ping",
+        ]);
+        if (ping.code === 0 && ping.stdout.trim() === "PONG") break;
+        if (Date.now() >= deadline) {
+          throw new Error(`cluster node on port ${port} did not start: ${ping.stderr.trim()}`);
+        }
+        await sleep(100);
       }
-      await sleep(100);
     }
     const nodeAddresses = ports.map((port) => `127.0.0.1:${port}`);
     const create = await runDocker([
