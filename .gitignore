@@ -112,4 +112,24 @@ $RECYCLE.BIN/
 *.orig
 *.rej
 *~
+
+# ==== AI coding assistants ====
+# Local state, caches and per-user secrets; shared rules/instructions files
+# (e.g. AGENTS.md, .claude/settings.json, .cursor/rules) stay tracked.
 .zcode/
+.claude/settings.local.json
+.claude/plugins/
+.codeium/
+.continue/
+.copilot/
+.cursor/
+.gemini/
+.windsurf/
+.aider*
+.codex/
+opencode.json
+
+# ==== Microsoft APM (Agent Package Manager) ====
+# Download cache for agent skills/plugins/prompts (the node_modules analogue).
+# apm.yml and apm.lock.yaml stay tracked.
+apm_modules/
