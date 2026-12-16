@@ -1,5 +1,5 @@
 /**
- * Adapter for the `redis` package (node-redis v6+), created internally by
+ * Adapter for the `redis` package (node-redis v4+), created internally by
  * `adapters/create.ts` from a user-supplied client or client factory.
  *
  * Accepts a single client, a cluster client, or a `createClientPool()` pool
@@ -26,6 +26,8 @@ export interface NodeRedisClient {
     ...args: any[]
   ) => AsyncIterable<readonly (string | Uint8Array)[] | string | Uint8Array>;
   scan?: (...args: any[]) => Promise<NodeRedisScanReply>;
+  readonly masters?: readonly unknown[];
+  nodeClient?: (node: any) => Promise<Pick<NodeRedisClient, "scan" | "scanIterator">>;
   del: (keys: string[]) => Promise<number>;
   unlink: (keys: string[]) => Promise<number>;
   zCard: (key: string) => Promise<number>;
@@ -65,9 +67,12 @@ export class NodeRedisAdapter implements AsyncAdapter {
     }
   }
 
-  async *scanIter(match: string): AsyncIterable<KeyName> {
-    if (typeof this.client.scanIterator === "function") {
-      for await (const chunk of this.client.scanIterator({ MATCH: match })) {
+  private async *scanNode(
+    node: Pick<NodeRedisClient, "scan" | "scanIterator">,
+    match: string,
+  ): AsyncIterable<KeyName> {
+    if (typeof node.scanIterator === "function") {
+      for await (const chunk of node.scanIterator({ MATCH: match })) {
         if (typeof chunk === "string" || chunk instanceof Uint8Array) {
           yield decodeKeyName(chunk);
         } else {
@@ -78,12 +83,12 @@ export class NodeRedisAdapter implements AsyncAdapter {
       }
       return;
     }
-    if (typeof this.client.scan !== "function") {
+    if (typeof node.scan !== "function") {
       throw new TypeError("client must provide scanIterator() or scan()");
     }
     let cursor = "0";
     do {
-      const reply = await this.client.scan(cursor, { MATCH: match });
+      const reply = await node.scan(cursor, { MATCH: match });
       for (const key of reply.keys) {
         yield decodeKeyName(key);
       }
@@ -94,6 +99,18 @@ export class NodeRedisAdapter implements AsyncAdapter {
             ? String(reply.cursor)
             : new TextDecoder().decode(reply.cursor);
     } while (cursor !== "0");
+  }
+
+  async *scanIter(match: string): AsyncIterable<KeyName> {
+    const { masters, nodeClient, scanIterator } = this.client;
+    // Older cluster clients expose SCAN as a command routed to a single node.
+    if (scanIterator === undefined && masters !== undefined && nodeClient !== undefined) {
+      for (const master of masters) {
+        yield* this.scanNode(await nodeClient.call(this.client, master), match);
+      }
+      return;
+    }
+    yield* this.scanNode(this.client, match);
   }
 
   async delete(...keys: KeyName[]): Promise<number> {

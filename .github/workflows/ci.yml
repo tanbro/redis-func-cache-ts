@@ -59,7 +59,8 @@ jobs:
       - name: Check the installed package on Node and Bun
         run: |
           package_dir="$(mktemp -d)"
-          package="$(npm pack --pack-destination "$package_dir")"
+          npm run build
+          package="$(npm pack --ignore-scripts --pack-destination "$package_dir")"
           npm exec -- publint run "$package_dir/$package"
           npm exec -- attw "$package_dir/$package" --profile esm-only
           cd "$package_dir"
