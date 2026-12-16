@@ -30,7 +30,7 @@ jobs:
           fail_ci_if_error: false
 
   bun:
-    # Prove the published TS source also runs and executes Lua under Bun.
+    # Exercise the Bun client and other adapter families under Bun.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,34 @@ jobs:
       # The Bun-only suite is skipped under Node; the family suite proves the
       # other adapters under Bun as well.
       - run: bun x --bun vitest run tests/bun_integration.test.ts tests/adapters_integration.test.ts
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: npm ci --no-audit --no-fund
+      - name: Check the installed package on Node and Bun
+        run: |
+          package_dir="$(mktemp -d)"
+          package="$(npm pack --pack-destination "$package_dir")"
+          npm exec -- publint run "$package_dir/$package"
+          npm exec -- attw "$package_dir/$package" --profile esm-only
+          cd "$package_dir"
+          echo '{"private":true}' > package.json
+          npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund "./$package"
+          cat > smoke.mjs <<'EOF'
+          import assert from "node:assert/strict";
+          import { FuncCache } from "redis-func-cache";
+          assert.equal(typeof FuncCache.prototype.wrap, "function");
+          EOF
+          node smoke.mjs
+          bun smoke.mjs
 
   redis-compat:
     # Verify the optional peer range (node-redis 4.7.1 through 6.x).

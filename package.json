@@ -25,12 +25,12 @@
     "url": "https://github.com/tanbro/redis-func-cache-ts/issues"
   },
   "homepage": "https://github.com/tanbro/redis-func-cache-ts#readme",
-  "module": "./src/index.ts",
-  "types": "./src/index.ts",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "sideEffects": false,
@@ -38,7 +38,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "files": [
-    "src",
+    "dist",
     "README.md",
     "LICENSE"
   ],
@@ -48,11 +48,13 @@
   },
   "scripts": {
     "prepare": "lefthook install",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "fmt": "prettier --write .",
     "fmt:check": "prettier --check .",
-    "prepublishOnly": "npm run typecheck && npm test && publint && attw --pack . --profile esm-only"
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && publint && attw --pack . --profile esm-only"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.0",
