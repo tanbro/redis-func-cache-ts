@@ -2,9 +2,9 @@
  * Client-library adapters — port of Python `adapters/` package.
  *
  * The core is client-agnostic: wrap the supplied client into the
- * family-matching adapter (node-redis / valkey-glide / ioredis …), memoized
- * per client. Runtime difference between Bun and Node.js lives here if any;
- * application code only uses standard `node:*` and Web APIs.
+ * family-matching adapter (node-redis / ioredis / valkey-glide / Bun …),
+ * memoized per client. Runtime difference between Bun and Node.js lives here
+ * if any; application code only uses standard `node:*` and Web APIs.
  */
 
 import type { ScriptArgument, ScriptText } from "../scripts.ts";
@@ -12,6 +12,12 @@ import type { ScriptArgument, ScriptText } from "../scripts.ts";
 export type KeyName = string;
 
 export interface AsyncAdapter {
+  /**
+   * Whether script replies reach the policy undecoded. An adapter that cannot
+   * promise it would corrupt a binary cache value into a wrong cache hit, so
+   * the policy refuses to write one through it.
+   */
+  readonly binarySafe: boolean;
   runScript(
     script: ScriptText,
     keys: readonly KeyName[],

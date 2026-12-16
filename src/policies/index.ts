@@ -123,6 +123,11 @@ export class Policy {
     options: PutOptions,
   ): Promise<void> {
     const located = options.located ?? this.locate(prefix, name, args);
+    if (!adapter.binarySafe && typeof options.value !== "string") {
+      throw new TypeError(
+        "The client adapter cannot carry binary cache values; use a text serializer such as json",
+      );
+    }
     const extArgs = this.scripts.calcExtArgs(options.options);
     await adapter.runScript(
       this.scripts.putScriptText,

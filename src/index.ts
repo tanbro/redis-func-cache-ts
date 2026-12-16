@@ -122,4 +122,4 @@ export {
   type WrappedFunction,
   type WrapOptions,
 } from "./cache.ts";
-export type { Client } from "./adapters/create.ts";
+export type { Client, ClientFamily } from "./adapters/create.ts";

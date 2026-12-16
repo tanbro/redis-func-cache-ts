@@ -10,10 +10,9 @@
  * Client errors propagate unchanged.
  */
 
-import { createHash } from "node:crypto";
-import { Buffer } from "node:buffer";
 import { decodeKeyName, type AsyncAdapter, type KeyName } from "./index.ts";
 import type { ScriptArgument, ScriptText } from "../scripts.ts";
+import { isNoScriptError, scriptSha, toClientArgument } from "./shared.ts";
 
 export interface NodeRedisScanReply {
   cursor: string | number | Uint8Array;
@@ -33,23 +32,9 @@ export interface NodeRedisClient {
   sCard: (key: string) => Promise<number>;
 }
 
-function toClientArgument(arg: ScriptArgument): string | Buffer {
-  if (typeof arg === "string") return arg;
-  return Buffer.from(arg.buffer, arg.byteOffset, arg.byteLength);
-}
-
-function isNoScriptError(error: unknown): boolean {
-  if (error instanceof Error) return error.message.startsWith("NOSCRIPT");
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = (error as { message: unknown }).message;
-    return typeof message === "string" && message.startsWith("NOSCRIPT");
-  }
-  return false;
-}
-
 export class NodeRedisAdapter implements AsyncAdapter {
+  readonly binarySafe = true;
   private readonly client: NodeRedisClient;
-  private readonly scriptShas = new Map<ScriptText, string>();
 
   constructor(client: NodeRedisClient) {
     if (client === null || typeof client !== "object") {
@@ -59,15 +44,6 @@ export class NodeRedisAdapter implements AsyncAdapter {
       throw new TypeError("client must provide scanIterator() or scan()");
     }
     this.client = client;
-  }
-
-  private shaOf(script: ScriptText): string {
-    let sha = this.scriptShas.get(script);
-    if (sha === undefined) {
-      sha = createHash("sha1").update(script, "utf8").digest("hex");
-      this.scriptShas.set(script, sha);
-    }
-    return sha;
   }
 
   async runScript(
@@ -80,7 +56,7 @@ export class NodeRedisAdapter implements AsyncAdapter {
       arguments: args.map(toClientArgument),
     };
     try {
-      return await this.client.evalSha(this.shaOf(script), options);
+      return await this.client.evalSha(scriptSha(script), options);
     } catch (error) {
       if (isNoScriptError(error)) {
         return await this.client.eval(script, options);

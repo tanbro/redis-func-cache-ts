@@ -25,6 +25,10 @@ Python 版有同步/异步两套接口（`exec`/`wrapper` 与 `aexec`/`awrapper`
 变体（Python 的 `before_serialize` 等四个非 async 钩子）同理不需要——TS 已实现的 4 个
 await 钩子即完整覆盖。
 
+> 2026-12-16 更新：第 1 项（Stats + 运行模式）与第 2 项（额外客户端适配器）已实现。第 2 项落地时
+> 额外加入了 Bun 内置 Redis 客户端，并给适配器契约加了 `binarySafe` 标记，细节见
+> `port-design.md` 的"客户端适配器"一节；第 3 项仍待办。
+
 ## 决定二：剩余差距的认定与开发顺序
 
 对照 Python 版逐项盘点后，剩余待办按优先级：

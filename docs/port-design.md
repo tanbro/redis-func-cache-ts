@@ -66,6 +66,14 @@ interface Serializer {
 
 第一个客户端家族是 node-redis（npm 包 `redis`）。用户只把客户端或返回客户端的 factory 交给 `FuncCache`，适配器由库内部按客户端命令面识别并创建；主入口运行时不导入 `redis`，`redis` 是可选 peerDependency，开发依赖里安装供集成测试使用。peer 范围放宽到 `>=4.7.1 <7`，覆盖 4.x、5.x、6.x（池对象功能需要 5+）；内部适配器接受普通客户端、集群客户端和 `createClientPool()` 返回的池对象；池对象没有 `scanIterator`，扫描时退回逐页调用 `scan()`，其余命令同样走池对象的命令面。4.x 的 `scanIterator` 逐个产出 key，5.x/6.x 成批产出，适配器两种都兼容。
 
+此后加入三个家族，都沿用同一套注册方式：动态 `import()` 探测包是否存在，`instanceof` 导出的客户端类，`family` 显式参数可跳过探测（仍校验）。探测前先看客户端是否有该家族必备的方法（hint），不满足就不加载包，用 node-redis 的项目不会去加载 valkey-glide 的原生绑定。
+
+- **ioredis**（`ioredis >=5.0.0 <7`）：`Redis` 与 `Cluster` 同包同命令面，一个适配器覆盖两种拓扑。普通命令把 bulk 回包按 UTF-8 解码成 `string`，二进制缓存值会被静默损坏，所以脚本和 `SCAN` 一律走 `callBuffer`（类型声明里有，`evalBuffer` 没有），与用户的客户端选项无关。集群下有两处差异：`SCAN` 只打单个节点，改为对 `nodes("master")` 逐节点扫描；多 key 的 `DEL`/`UNLINK` 跨 slot 时服务端报 `CROSSSLOT`，改为先按 hash slot 分组再逐组发送。
+- **valkey-glide**（`@valkey/valkey-glide >=2.0.0 <3`；2.7.0 之前的版本没有 Windows 二进制）：脚本走 `invokeScript(Script, { keys, args, decoder })`，客户端自己处理脚本加载和 NOSCRIPT 回退；默认的 String 解码器遇到非法 UTF-8 会抛异常，所以显式用 `Decoder.Bytes`。`Script` 是需要显式释放的原生对象，按"模块 × 脚本文本"缓存一份、进程存活期间不释放（脚本文本集合固定且很小，而 factory 模式下适配器每次调用都新建）。集群的 `SCAN` 用有状态的 `ClusterScanCursor`，由工厂按拓扑决定给适配器哪种游标；跨 slot 的多 key 命令由 Glide 自己拆分。
+- **Bun 内置客户端**（`bun` 模块的 `RedisClient`，无需 peerDependency）：只支持单机，服务端需 Redis ≥ 7.2。所有操作走通用的 `send(command, args)`。它把 bulk 回包按 UTF-8 解码成文本，`{ buffer: true }` 在 Bun 1.4.5 及之前对 `send()` 不生效，拿不到脚本的原始字节。
+
+由此给适配器契约加了 `binarySafe` 标记：策略写入前检查，编码结果不是文本而适配器又不保证字节安全时抛 `TypeError`。`json`、`superjson` 的输出是合法 UTF-8 文本，经任何客户端往返无损；`msgpack`、`cbor` 经 Bun 内置客户端会被拒绝而不是存成坏数据。Bun 内置适配器是唯一标记为 `false` 的，其余家族读取未解码的字节。Bun 让 `send()` 返回字节后，只需改这一个标记，适配器其余代码已经同时接受文本和字节两种回包。
+
 - 适配器不负责建立连接，要求调用方先 `connect()` 好客户端再传入；客户端未连接按后端错误处理。
 - 脚本执行用 `EVALSHA`，收到 `NOSCRIPT` 时改用 `EVAL` 重试并记住已加载脚本；普通连接错误照常抛出，不做重试。
 - 值回复统一归一化成 `Uint8Array`；空回复单独识别为未命中。
@@ -168,4 +176,4 @@ get/put 的 ARGV 协议沿用 Python：`ext_args` 从 `ARGV[7]` 开始，保留�
 
 集成测试用测试辅助通过 `node:child_process` 调用 docker CLI，起本地已有的 `redis:alpine` 镜像，动态取端口并在结束时清理，不引入 testcontainers。只跟踪最新稳定版，字段 TTL 用最新 Redis 和 Valkey 验证；三节点集群也沿用同一套 docker 调用。
 
-开发和测试链路用 Node：Vitest 跑测试，TypeScript 7 原生 `tsc` 做类型检查，Prettier 格式化。`package-lock.json` 提交进仓库，CI 用 `npm ci` 安装；`bun.lock` 不提交，Bun 作为受支持的运行时直接使用 npm 装好的 `node_modules`。CI 用 Node 22 和最新版跑类型检查、格式检查、全量测试和覆盖率；另设 Bun job 跑冒烟脚本，验证 Bun 下导入源码并执行 Lua。打包器验证至少用一个打包器把源码打包后实际跑一次 Lua 调用。
+开发和测试链路用 Node：Vitest 跑测试，TypeScript 7 原生 `tsc` 做类型检查，Prettier 格式化。`package-lock.json` 提交进仓库，CI 用 `npm ci` 安装；`bun.lock` 不提交，Bun 作为受支持的运行时直接使用 npm 装好的 `node_modules`。CI 用 Node 22 和最新版跑类型检查、格式检查、全量测试和覆盖率；另设 Bun job 用 Bun 跑 vitest（Bun 内置客户端的测试在 Node 下自动跳过，另有客户端家族的集成套件），另有任务验证各可选客户端包的下限版本。打包器验证至少用一个打包器把源码打包后实际跑一次 Lua 调用。

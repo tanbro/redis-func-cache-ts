@@ -28,7 +28,8 @@ cluster).
 
 CI (`.github/workflows/ci.yml`): a Node matrix (22 + latest) runs `npm ci`, typecheck, format
 check, tests and coverage; a Bun job installs from `package-lock.json` via `npm ci` and runs
-`scripts/bun-smoke.ts` to prove the TS source imports and executes Lua under Bun.
+vitest under Bun (`tests/bun_integration.test.ts` for Bun's built-in Redis client,
+which is skipped under Node, plus the client-family suite) to prove the TS source runs there.
 
 ## Commands
 
@@ -76,6 +77,14 @@ These are hard invariants in the reference implementation — keep them when por
   fingerprinting.
 - Sync cache requires a sync client, async requires an async client; wrong-type arguments →
   `TypeError`, state problems → `Error`/`RuntimeError` equivalent.
+- **Binary-safe adapters**: node-redis, ioredis and valkey-glide return script replies as raw
+  bytes whatever the client's default decoding; a new adapter must too, or declare
+  `binarySafe = false` so the policy refuses binary values instead of corrupting them. Bun's
+  built-in client is the one text-only family (its `send()` ignores `{ buffer: true }` up to
+  1.4.5) — standalone only. On a cluster, ioredis needs per-master `SCAN` and per-slot
+  `DEL`/`UNLINK`; both are in its adapter. Client packages are never imported statically in `src/`
+  (consumers may not have them), so their types are described locally and checked against the
+  real ones by `tests/adapters_types.ts` (`bun-types` is a devDependency for that).
 
 ## Conventions
 

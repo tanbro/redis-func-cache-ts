@@ -7,10 +7,10 @@
 
 🚧 Work in progress. The async path is implemented: all eviction policies, single /
 multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, class method
-decorators, plus a node-redis adapter, handlers, named serializers, and cache modes with
-statistics. There will never be a sync API (see `docs/adr-0001-no-sync-and-remaining-plan.md`);
-extra client adapters remain on the roadmap; see `docs/port-design.md` for the agreed scope and
-design decisions.
+decorators, plus client adapters (node-redis, ioredis, valkey-glide and Bun's built-in Redis
+client), handlers, named serializers, and cache modes with statistics. There will never be a sync
+API (see `docs/adr-0001-no-sync-and-remaining-plan.md`); see `docs/port-design.md` for the agreed
+scope and design decisions.
 
 The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
 Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
@@ -84,9 +84,19 @@ it exposes the same command surface as a client.
 
 - Every wrapped function and decorated method takes an explicit, stable cache name as its
   identity; rename it (for example `...:v2`) when cached results become incompatible.
-- `FuncCache` takes exactly one of `client` or `factory`. `client` is a node-redis client,
-  cluster client, or `createClientPool()` pool; the library manages the adapter internally. The
-  optional peer range is `redis >=4.7.1 <7` (4.x, 5.x and 6.x; `createClientPool()` requires 5+).
+- `FuncCache` takes exactly one of `client` or `factory`. `client` belongs to one of the
+  supported families and is recognised automatically, or pinned with the `family` option:
+
+  | `family`        | Client                                                        | Topology          | Optional peer range     |
+  | --------------- | ------------------------------------------------------------- | ----------------- | ----------------------- |
+  | `node-redis`    | `redis` client, cluster client or `createClientPool()` pool  | all               | `redis >=4.7.1 <7`      |
+  | `ioredis`       | `ioredis` `Redis` or `Cluster`                                 | standalone, cluster | `ioredis >=5.0.0 <7`  |
+  | `valkey-glide`  | `@valkey/valkey-glide` `GlideClient` or `GlideClusterClient`  | standalone, cluster | `@valkey/valkey-glide >=2.0.0 <3` |
+  | `bun`           | Bun's built-in `RedisClient` (needs no package)               | standalone only   | —                      |
+
+  The library manages the adapter internally. Bun's built-in client decodes every reply as text,
+  so through it a binary serializer (`msgpack`, `cbor`) is refused on write with a `TypeError`
+  rather than stored corrupted; `json` and `superjson` work.
   A `factory` returns such a client (sync or Promise) and is resolved once per wrapped call (read
   and write share it) and once per maintenance call; it should wrap a lightweight shared pool
   rather than pin a connection while the wrapped function runs.
@@ -217,7 +227,8 @@ instance — so prefer the callback scopes when isolation matters.
 ## Tooling
 
 Development and tests run on Node.js: Vitest for tests, the native TypeScript 7 `tsc` for type
-checking, and Prettier for formatting. Bun is a supported runtime and gets a smoke run in CI.
+checking, and Prettier for formatting. Bun is a supported runtime; CI runs the integration
+suites under Bun as well.
 
 ```bash
 npm install          # install dependencies from package-lock.json

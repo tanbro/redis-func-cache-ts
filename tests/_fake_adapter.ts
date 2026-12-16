@@ -16,6 +16,7 @@ export interface ScriptCall {
 }
 
 export class FakeAdapter implements AsyncAdapter {
+  binarySafe = true;
   readonly entries = new Map<string, Uint8Array>();
   readonly calls: ScriptCall[] = [];
   readonly scannedKeys: string[] = [];
