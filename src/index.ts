@@ -1,9 +1,5 @@
 /**
- * redis-func-cache: decorators that cache function results in Redis/Valkey.
- *
- * TypeScript port of the Python library `redis_func_cache`
- * (https://github.com/tanbro/redis_func_cache). Design decisions live in
- * `docs/port-design.md`.
+ * redis-func-cache: wrappers/decorators that cache function results in Redis/Valkey.
  */
 
 export {

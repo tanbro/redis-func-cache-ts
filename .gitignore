@@ -41,6 +41,7 @@ build/Release
 .svelte-kit/
 **/.vitepress/dist
 **/.vitepress/cache
+/docs/api/reference/
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/

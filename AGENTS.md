@@ -4,7 +4,7 @@
 [`redis_func_cache`](https://github.com/tanbro/redis_func_cache) — decorators that cache function
 results in Redis/Valkey, with pluggable eviction policies, sync/async functions, and atomic Lua
 get/put scripts. Runtime targets Bun and Node ≥ 22.18; the dev toolchain is Node (Vitest,
-TypeScript 7 native `tsc`, Prettier). Design decisions live in `docs/port-design.md`.
+TypeScript 7 native `tsc`, Prettier).
 
 **Reference implementation (read before porting anything): `D:\Develop\redis_func_cache`** — the
 origin Python project, with full architecture docs in its `AGENTS.md`, `CLAUDE.md`, and `docs/`.

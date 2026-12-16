@@ -1,0 +1,8 @@
+{
+  "entryPoints": ["../../../src/index.ts"],
+  "tsconfig": "../../../tsconfig.build.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "out": "../../api/reference",
+  "readme": "none",
+  "entryFileName": "index.md"
+}

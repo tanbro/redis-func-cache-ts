@@ -46,10 +46,17 @@
     "node": ">=22.18.0",
     "bun": ">=1.2.0"
   },
+  "workspaces": [
+    "docs/.vitepress/typedoc"
+  ],
   "scripts": {
     "prepare": "lefthook install",
     "build": "tsc -p tsconfig.build.json",
     "prepack": "npm run build",
+    "docs:api": "npm run generate --workspace redis-func-cache-docs",
+    "docs:dev": "npm run docs:api && vitepress dev docs",
+    "docs:build": "npm run docs:api && vitepress build docs",
+    "docs:preview": "vitepress preview docs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "fmt": "prettier --write .",
@@ -71,6 +78,7 @@
     "redis": "^6.4.0",
     "superjson": "^2.2.7",
     "typescript": "^7.0.2",
+    "vitepress": "^1.6.4",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {

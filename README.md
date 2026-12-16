@@ -8,9 +8,7 @@
 🚧 Work in progress. The async path is implemented: all eviction policies, single /
 multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, class method
 decorators, plus client adapters (node-redis, ioredis, valkey-glide and Bun's built-in Redis
-client), handlers, named serializers, and cache modes with statistics. There will never be a sync
-API (see `docs/adr-0001-no-sync-and-remaining-plan.md`); see `docs/port-design.md` for the agreed
-scope and design decisions.
+client), handlers, named serializers, and cache modes with statistics.
 
 This is a **server-side package** for Node.js ≥ 22.18 and Bun ≥ 1.2. The npm package
 ships ESM JavaScript and TypeScript declarations in `dist/`. Browser runtimes and
@@ -30,8 +28,9 @@ import { FuncCache } from "redis-func-cache";
 
 const client = createClient({ url: "redis://localhost:6379" });
 client.on("error", console.error);
+await client.connect();
 
-const cache = new FuncCache({ client });
+const cache = await FuncCache.create({ client });
 
 class CatalogService {
   @cache.decorate("catalog:get-product:v1", { ttl: 60 })
@@ -39,9 +38,6 @@ class CatalogService {
     return loadProduct(id);
   }
 }
-
-// In your async app startup, call `await client.connect()` before invoking
-// cached methods.
 ```
 
 Standard ECMAScript decorators need a TypeScript/bundler transform; Node's native type
@@ -61,7 +57,7 @@ import { FuncCache } from "redis-func-cache";
 const pool = createClientPool({ url: "redis://localhost:6379" }, { minimum: 2, maximum: 8 });
 pool.on("error", console.error);
 
-const pooledCache = new FuncCache({
+const pooledCache = await FuncCache.create({
   factory: async () => {
     if (!pool.isOpen) await pool.connect();
     return pool;
@@ -233,6 +229,8 @@ in place — visible to everything sharing it, and outside every scope that is t
 instance — so prefer the callback scopes when isolation matters.
 
 ## Tooling
+
+The [documentation source](docs/) lives in this repository. Run `npm run docs:dev` to preview it or `npm run docs:build` to build the static site.
 
 Development and tests run on Node.js: Vitest for tests, the native TypeScript 7 `tsc` for type
 checking, and Prettier for formatting. Bun is a supported runtime; CI runs the integration
