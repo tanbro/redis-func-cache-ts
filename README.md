@@ -12,10 +12,10 @@ client), handlers, named serializers, and cache modes with statistics. There wil
 API (see `docs/adr-0001-no-sync-and-remaining-plan.md`); see `docs/port-design.md` for the agreed
 scope and design decisions.
 
-The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
-Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
-bundler-based projects (Vite/esbuild/tsup) transpile it themselves. Only standard `node:*`
-and Web APIs are used, so the same package runs on both runtimes.
+This is a **server-side package** for Node.js ≥ 22.18 and Bun ≥ 1.2. The npm package
+ships ESM JavaScript and TypeScript declarations in `dist/`. Browser runtimes and
+client-side bundles are unsupported. In projects that build both server and client
+code, import this package only from server-side modules.
 
 ## Usage
 

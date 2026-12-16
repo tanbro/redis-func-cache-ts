@@ -1,7 +1,7 @@
 {
   "name": "redis-func-cache",
   "version": "0.0.1-alpha.2",
-  "description": "Decorators that cache function results in Redis/Valkey — TypeScript port of redis_func_cache",
+  "description": "Server-side Redis/Valkey function caching for Node.js and Bun",
   "type": "module",
   "license": "BSD-3-Clause",
   "author": "Liu Xue Yan (tanbro)",
@@ -25,11 +25,11 @@
     "url": "https://github.com/tanbro/redis-func-cache-ts/issues"
   },
   "homepage": "https://github.com/tanbro/redis-func-cache-ts#readme",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": null,
       "default": "./dist/index.js"
     }
   },
