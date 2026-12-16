@@ -15,7 +15,7 @@ hero:
 Pack the current checkout with `npm ci` and `npm pack`. Then install the tarball in your app.
 
 ```sh
-npm install /path/to/redis-func-cache-0.0.1-alpha.2.tgz redis
+npm install /path/to/redis-func-cache-0.1.0-alpha.3.tgz redis
 ```
 
 The published npm `alpha` tag still points to the scaffold release.

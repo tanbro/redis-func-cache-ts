@@ -12,7 +12,7 @@ npm pack
 In your app directory, install the generated tarball and the Redis client. Replace the path with the location of your tarball.
 
 ```sh
-npm install /path/to/redis-func-cache-0.0.1-alpha.2.tgz redis
+npm install /path/to/redis-func-cache-0.1.0-alpha.3.tgz redis
 ```
 
 Save this as `quickstart.mjs`.

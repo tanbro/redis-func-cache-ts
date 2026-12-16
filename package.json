@@ -1,6 +1,6 @@
 {
   "name": "redis-func-cache",
-  "version": "0.0.1-alpha.2",
+  "version": "0.1.0-alpha.3",
   "description": "Server-side Redis/Valkey function caching for Node.js and Bun",
   "type": "module",
   "license": "BSD-3-Clause",
