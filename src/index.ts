@@ -114,7 +114,10 @@ export {
 } from "./serializers.ts";
 export {
   FuncCache,
+  Mode,
+  Stats,
   type ClientFactory,
+  type ModeToken,
   type FuncCacheOptions,
   type WrappedFunction,
   type WrapOptions,

@@ -5,11 +5,20 @@
  * never to Keying/Hasher/Scripts directly. The wrapper accepts only
  * `serializer`, `excludes`, `ttl`, `updateTtl`, `writeOnly`; every other key
  * in the options object is JSON-encoded for the policy that names it.
+ *
+ * Also hosts the mode and statistics facilities (Python `Mode`, `Stats`,
+ * `get_mode`/`set_mode`/`reset_mode`/`mode_context`/`no_cache`/`read_only`/
+ * `write_only`/`stats_context`). Python scopes them with `ContextVar`; the TS
+ * carrier is one `AsyncLocalStorage` store per cache instance holding both
+ * the active mode and the active stats, so they follow the async chain of the
+ * call that installed them without explicit parameters.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createAdapter, type Client, type ClientFamily } from "./adapters/create.ts";
 import type { AsyncAdapter } from "./adapters/index.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "./constants.ts";
+import { CacheMissError } from "./exceptions.ts";
 import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
 import { validateKeyFragment } from "./keying.ts";
 import type { Handler, HandlerContext } from "./handler.ts";
@@ -27,6 +36,79 @@ import {
 } from "./serializers.ts";
 
 export type ClientFactory = () => Client | Promise<Client>;
+
+/**
+ * How a decorated call may use the cache — port of Python `RedisFuncCache.Mode`.
+ * All three flags default to `true`.
+ */
+export class Mode {
+  /** Allow reading from the cache backend. */
+  read: boolean;
+  /** Allow writing to the cache backend. */
+  write: boolean;
+  /** Allow executing the user function (on a miss, or when reading is off). */
+  exec: boolean;
+
+  constructor(init: Partial<Mode> = {}) {
+    this.read = validateBoolean("mode.read", init.read ?? true);
+    this.write = validateBoolean("mode.write", init.write ?? true);
+    this.exec = validateBoolean("mode.exec", init.exec ?? true);
+  }
+
+  /** A copy with the given flags replaced (Python `dataclasses.replace`). */
+  with(patch: Partial<Mode>): Mode {
+    return new Mode({ read: this.read, write: this.write, exec: this.exec, ...patch });
+  }
+}
+
+const DEFAULT_MODE = new Mode();
+
+/**
+ * Per-scope operation counters — port of Python `RedisFuncCache.Stats`.
+ * Statistics observe only; they never alter behavior.
+ */
+export class Stats {
+  /** Cache operations attempted (one per call into a decorated function). */
+  count = 0;
+  /** Cache gets that completed (only counted when the mode allows reading). */
+  read = 0;
+  /** Cache puts that completed successfully. */
+  write = 0;
+  /** User function executions that completed successfully. */
+  exec = 0;
+  /** Gets that found nothing. */
+  miss = 0;
+  /** Gets that found the entry. */
+  hit = 0;
+  /** Backend errors, swallowed or not. */
+  err = 0;
+}
+
+/** The contextual state shared by the mode and statistics facilities. */
+interface CacheScope {
+  mode: Mode;
+  stats: Stats | null;
+}
+
+/** Opaque handle returned by {@link FuncCache.setMode}. */
+export interface ModeToken {
+  scope: CacheScope;
+  mode: Mode;
+}
+
+function validateMode(mode: Mode): Mode {
+  if (!(mode instanceof Mode)) {
+    throw new TypeError("mode must be an instance of Mode");
+  }
+  return mode;
+}
+
+function validateStats(stats: Stats): Stats {
+  if (!(stats instanceof Stats)) {
+    throw new TypeError("stats must be an instance of Stats");
+  }
+  return stats;
+}
 
 export interface FuncCacheOptions {
   client?: Client;
@@ -135,6 +217,14 @@ export class FuncCache {
   private _serializer: Serializer = jsonSerializer;
   /** Unvalidated by design — the type system is the contract (Python ADR 0005). */
   private _handler: Handler | undefined = undefined;
+  /**
+   * Mode/stats carrier. Each `als.run()` (i.e. each `*Context`/`noCache`/…
+   * call) gets a fresh scope object, so sibling async branches inside
+   * different scopes never see each other; the root scope is what calls
+   * outside every scope share.
+   */
+  readonly #scopeStorage = new AsyncLocalStorage<CacheScope>();
+  readonly #rootScope: CacheScope = { mode: DEFAULT_MODE, stats: null };
 
   private constructor(options: FuncCacheOptions, adapter: AsyncAdapter | null) {
     if (options === null || typeof options !== "object") {
@@ -314,6 +404,12 @@ export class FuncCache {
       this: ThisParameterType<F>,
       ...args: Parameters<F>
     ): Promise<Awaited<ReturnType<F>>> {
+      // Read the contextual state before the first await: that is the
+      // caller's async context. One snapshot per call, like Python.
+      const scope = cache.#scopeStorage.getStore() ?? cache.#rootScope;
+      const { mode } = scope;
+      const stats = scope.stats;
+      if (stats) stats.count++;
       const effectiveSerializer =
         serializerInstance ?? (serializerPromise ? await serializerPromise : cache.serializer);
       const effectiveUpdateTtl = updateTtlOverride ?? cache.updateTtl;
@@ -328,7 +424,7 @@ export class FuncCache {
       };
       const adapter = await cache.createAdapter();
 
-      if (!writeOnly) {
+      if (mode.read && !writeOnly) {
         encodeOptions(policyOptions);
         const hit = await cache.readOne(
           adapter,
@@ -337,8 +433,10 @@ export class FuncCache {
           filteredArgs,
           effectiveUpdateTtl,
           policyOptions,
+          stats,
         );
         if (hit !== null) {
+          if (stats) stats.hit++;
           if (handler === undefined) {
             return effectiveSerializer.deserialize(hit) as Awaited<ReturnType<F>>;
           }
@@ -352,31 +450,39 @@ export class FuncCache {
         }
       }
 
-      const result = (await Reflect.apply(fn, this, args)) as Awaited<ReturnType<F>>;
-      let encoded: Encoded;
-      if (handler === undefined) {
-        encoded = effectiveSerializer.serialize(result);
-      } else {
-        const [handled, value] = await handler.beforeSerialize(result, ctx);
-        if (handled) {
-          encoded = value as Encoded;
-        } else {
-          encoded = effectiveSerializer.serialize(value);
-          encoded = await handler.afterSerialize(encoded, ctx);
-        }
+      if (!mode.exec) {
+        throw new CacheMissError("The cache does not hit and function will not execute");
       }
-      encodeOptions(policyOptions);
-      cache.policy.scripts.calcExtArgs(policyOptions);
-      await cache.writeOne(
-        adapter,
-        located,
-        name,
-        filteredArgs,
-        encoded,
-        fieldTtl,
-        effectiveUpdateTtl,
-        policyOptions,
-      );
+      const result = (await Reflect.apply(fn, this, args)) as Awaited<ReturnType<F>>;
+      if (stats) stats.exec++;
+
+      if (mode.write) {
+        let encoded: Encoded;
+        if (handler === undefined) {
+          encoded = effectiveSerializer.serialize(result);
+        } else {
+          const [handled, value] = await handler.beforeSerialize(result, ctx);
+          if (handled) {
+            encoded = value as Encoded;
+          } else {
+            encoded = effectiveSerializer.serialize(value);
+            encoded = await handler.afterSerialize(encoded, ctx);
+          }
+        }
+        encodeOptions(policyOptions);
+        cache.policy.scripts.calcExtArgs(policyOptions);
+        await cache.writeOne(
+          adapter,
+          located,
+          name,
+          filteredArgs,
+          encoded,
+          fieldTtl,
+          effectiveUpdateTtl,
+          policyOptions,
+          stats,
+        );
+      }
       return result;
     } as WrappedFunction<F>;
 
@@ -409,15 +515,24 @@ export class FuncCache {
     args: readonly unknown[],
     updateTtl: boolean,
     options: OptionsMap,
+    stats: Stats | null,
   ): Promise<Uint8Array | null> {
     try {
-      return await this.policy.get(adapter, this.prefix, name, args, {
+      const hit = await this.policy.get(adapter, this.prefix, name, args, {
         updateTtl,
         ttl: this.ttl,
         options,
         located,
       });
+      if (stats) {
+        stats.read++;
+        // Only a get that completed empty is a miss — a swallowed backend
+        // error is counted in `err` instead.
+        if (hit === null) stats.miss++;
+      }
+      return hit;
     } catch (error) {
+      if (stats) stats.err++;
       if (!this.ignoreBackendErrors) throw error;
       console.error(error);
       return null;
@@ -433,6 +548,7 @@ export class FuncCache {
     fieldTtl: number,
     updateTtl: boolean,
     options: OptionsMap,
+    stats: Stats | null,
   ): Promise<void> {
     try {
       await this.policy.put(adapter, this.prefix, name, args, {
@@ -444,10 +560,121 @@ export class FuncCache {
         options,
         located,
       });
+      if (stats) stats.write++;
     } catch (error) {
+      if (stats) stats.err++;
       if (!this.ignoreBackendErrors) throw error;
       console.error(error);
     }
+  }
+
+  // --- Mode control (Python `get_mode` / `set_mode` / `reset_mode` /
+  // `mode_context` / `no_cache` / `read_only` / `write_only`) ---
+
+  /** A copy of the mode active in the current async context. */
+  getMode(): Mode {
+    return this.#currentScope().mode.with({});
+  }
+
+  /**
+   * Install `mode` in the current scope and return a token for
+   * {@link FuncCache.resetMode}.
+   *
+   * Unlike Python's `ContextVar.set`, an `AsyncLocalStorage` store cannot be
+   * swapped for the *current* continuation, so this mutates the scope in
+   * place: the new mode is visible to everything sharing that scope,
+   * including sibling async branches, until reset. A scope is created by each
+   * callback-style method below; outside all of them the scope is the cache's
+   * root, shared by every call on this instance. Prefer the callback-style
+   * methods — they are the ones that isolate.
+   */
+  setMode(mode: Mode): ModeToken {
+    validateMode(mode);
+    const scope = this.#currentScope();
+    const token: ModeToken = { scope, mode: scope.mode };
+    scope.mode = mode;
+    return token;
+  }
+
+  /** Restore the mode that was active when `token` was created. */
+  resetMode(token: ModeToken): void {
+    if (token === null || typeof token !== "object" || token.scope === undefined) {
+      throw new TypeError("token must come from setMode()");
+    }
+    const scope = this.#currentScope();
+    if (token.scope !== scope) {
+      throw new Error("mode token was created in a different scope");
+    }
+    scope.mode = token.mode;
+  }
+
+  /** Run `fn` under `mode`; the previous mode is restored when it settles. */
+  async modeContext<F extends (...args: any[]) => any>(
+    mode: Mode,
+    fn: F,
+  ): Promise<Awaited<ReturnType<F>>> {
+    validateMode(mode);
+    return this.#runScoped({ mode, stats: this.#currentScope().stats }, fn);
+  }
+
+  /** Run `fn` with cache reads and writes disabled; the function always executes. */
+  noCache<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
+    return this.modeContext(this.getMode().with({ read: false, write: false }), fn);
+  }
+
+  /**
+   * Run `fn` reading only: read on, write off, execution off. A miss rejects
+   * with `CacheMissError` instead of executing the function — useful for
+   * consistency checks and warmup validation ("this key must be cached").
+   */
+  readOnly<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
+    return this.modeContext(this.getMode().with({ read: true, write: false, exec: false }), fn);
+  }
+
+  /** Run `fn` bypassing cache reads but still writing the result. */
+  writeOnly<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
+    return this.modeContext(this.getMode().with({ read: false, write: true }), fn);
+  }
+
+  // --- Statistics (Python `stats_context`) ---
+
+  /** Run `fn` with a fresh {@link Stats} counting every decorated call inside. */
+  async statsContext<F extends (...args: any[]) => any>(
+    fn: F,
+  ): Promise<{ stats: Stats; result: Awaited<ReturnType<F>> }>;
+  /** Run `fn` accumulating into the existing `stats`. */
+  async statsContext<F extends (...args: any[]) => any>(
+    stats: Stats,
+    fn: F,
+  ): Promise<Awaited<ReturnType<F>>>;
+  async statsContext<F extends (...args: any[]) => any>(
+    statsOrFn: Stats | F,
+    maybeFn?: F,
+  ): Promise<Awaited<ReturnType<F>> | { stats: Stats; result: Awaited<ReturnType<F>> }> {
+    if (maybeFn !== undefined) validateStats(statsOrFn as Stats);
+    const stats = maybeFn !== undefined ? (statsOrFn as Stats) : new Stats();
+    const fn = (maybeFn ?? statsOrFn) as F;
+    if (typeof fn !== "function") {
+      throw new TypeError("fn must be a function");
+    }
+    const result = await this.#runScoped({ mode: this.#currentScope().mode, stats }, fn);
+    return maybeFn !== undefined ? result : { stats, result };
+  }
+
+  #currentScope(): CacheScope {
+    return this.#scopeStorage.getStore() ?? this.#rootScope;
+  }
+
+  #runScoped<F extends (...args: any[]) => any>(
+    scope: CacheScope,
+    fn: F,
+  ): Promise<Awaited<ReturnType<F>>> {
+    if (typeof fn !== "function") {
+      throw new TypeError("fn must be a function");
+    }
+    // `run` keeps the scope on everything `fn` awaits or spawns, until the
+    // returned promise settles; the caller's own scope is untouched.
+    return Promise.resolve(this.#scopeStorage.run(scope, fn));
   }
 
   async purge(batchSize = 500): Promise<number> {

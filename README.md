@@ -7,9 +7,10 @@
 
 🚧 Work in progress. The async path is implemented: all eviction policies, single /
 multiple / cluster keyings, key-level and field-level TTL, purge and vacuum, class method
-decorators, plus a node-redis adapter. Sync APIs, handlers, optional serializers and extra
-client adapters remain out of the first release; see `docs/port-design.md` for the agreed
-scope and design decisions.
+decorators, plus a node-redis adapter, handlers, named serializers, and cache modes with
+statistics. There will never be a sync API (see `docs/adr-0001-no-sync-and-remaining-plan.md`);
+extra client adapters remain on the roadmap; see `docs/port-design.md` for the agreed scope and
+design decisions.
 
 The package ships **TypeScript source directly**: `exports` points at `src/index.ts`, so
 Bun and Node.js ≥ 22.18 (native type stripping) consume it with no build step, and
@@ -144,6 +145,74 @@ Optional dependencies are declared as optional peer dependencies: nothing is pul
 you install it yourself, and the named format works once its package is present. Unknown names
 fail immediately (`create` before connecting, `wrap` synchronously); a known name whose package
 is missing fails with an install hint when the serializer is resolved.
+
+## Cache modes and statistics
+
+Scenario: an admin job must refresh a cached product without trusting the stale entry, a
+consistency check must prove an entry *is* cached without ever computing it, and a request
+handler wants to know how much the cache actually helped. Each is one scoped call on the cache;
+the decorated function itself never changes.
+
+```ts
+import { CacheMissError } from "redis-func-cache";
+
+// A wrapped function: on a miss it executes loadProduct and stores the result.
+const getProduct = cache.wrap("catalog:get-product:v1", (id: string) => loadProduct(id), {
+  ttl: 60,
+});
+
+// 1. Refresh: execute unconditionally, then store — no read of the possibly stale entry.
+//    The callback runs under a mode with read=false; its awaited work inherits that mode,
+//    and the caller's own mode is untouched once the promise settles.
+await cache.writeOnly(() => getProduct("p-1"));
+
+// 2. Consistency check: read only. A miss rejects with CacheMissError and never executes
+//    the function — nothing is written either.
+try {
+  const product = await cache.readOnly(() => getProduct("p-1"));
+} catch (e) {
+  if (!(e instanceof CacheMissError)) throw e;
+  // the entry is not cached
+}
+
+// 3. Measure: every wrapped call made inside the callback is counted on the returned Stats.
+const { stats, result } = await cache.statsContext(() => getProduct("p-1"));
+stats.hit; //   1 — served from cache
+stats.exec; //  0 — the function did not run
+
+// Bypass the cache entirely (executes, neither reads nor writes).
+await cache.noCache(() => getProduct("p-1"));
+```
+
+The three convenience scopes only flip their own flags and keep the rest of the enclosing
+mode: `writeOnly` → read off; `readOnly` → write off and execution off; `noCache` → read and
+write off. For any other combination use an explicit `Mode`:
+
+```ts
+import { Mode, Stats } from "redis-func-cache";
+
+// A maintenance job that may read but must never repopulate the cache.
+const maintenance = cache.getMode(); // a copy — editing it changes nothing yet
+maintenance.write = false;
+await cache.modeContext(maintenance, () => getProduct("p-1"));
+
+// Accumulate across several scopes by passing an existing Stats.
+const stats = new Stats();
+await cache.statsContext(stats, () => getProduct("p-1"));
+await cache.statsContext(stats, () => getProduct("p-2"));
+```
+
+Counters: `count` (calls attempted), `read` / `write` (gets / puts that completed), `hit` /
+`miss`, `exec` (function executions that returned), `err` (backend errors, swallowed or not).
+Statistics only observe — no extra round trips.
+
+Scopes are carried by `node:async_hooks` and follow the async chain of the callback, including
+work it spawns that outlives it; scopes nest and the innermost wins. `readOnly` rejecting on a
+miss differs from the current Python source (which executes the function) and matches the
+Python documentation. For framework integrations where a callback does not fit,
+`getMode()` / `setMode(mode)` / `resetMode(token)` exist, but `setMode` edits the current scope
+in place — visible to everything sharing it, and outside every scope that is the whole cache
+instance — so prefer the callback scopes when isolation matters.
 
 ## Tooling
 

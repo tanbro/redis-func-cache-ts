@@ -6,9 +6,8 @@
 
 第一版只做异步接口，先对齐 Python 的行为，TS 使用独立命名空间：不读也不写 Python 端的缓存条目。以下内容不在第一版范围内：
 
-- 同步接口和同步适配器；
+- 同步接口和同步适配器：永久否决，不提供（理由见 `adr-0001-no-sync-and-remaining-plan.md`）；
 - 与 Python 共享缓存条目的编码和迁移协议；
-- 只读、不走缓存的模式上下文和统计；
 - 处理器扩展、可选序列化器、额外客户端适配器。
 
 ## 整体结构
@@ -132,7 +131,32 @@ const cached = cache.wrap("catalog:get-product:v1", fn, options);
 
 维护操作挂在 cache 上，不带名称参数，作用于这个 cache 下全部名称的键对：`purge(batchSize?)`、`vacuum(batchSize?)`、`getSize()`。SingleKeying 下各名称本来就共用一对键，按名称清没有可靠边界；改名换版本后旧名称的条目变成不可达，交给淘汰或 TTL 自然消失，需要立刻清空就整缓存 purge。
 
-公开导出放在主入口 `redis-func-cache`：`FuncCache`、`Policy`、`SingleKeying`、可配置的哈希类 `JsonHasher`（算法选 md5/sha1/sha256/sha512，摘要编码选 hex/base64）、`LruScripts`、`lruPolicy`、`jsonSerializer` 和异常类 `BaseCacheError`、`CacheMissError`。默认哈希是 JSON 参数加 SHA-256 十六进制，不移植 Python 的预设矩阵。适配器留在库内部，不对外暴露。
+## 运行模式和统计
+
+对应 Python 的 `Mode` / `Stats` 和 `get_mode` / `set_mode` / `reset_mode` / `mode_context` / `no_cache` / `read_only` / `write_only` / `stats_context`。Python 用 `ContextVar` 隔离线程和协程，TS 没有可比的"每个任务自动复制上下文"的机制，载体改为每个 cache 实例一个 `AsyncLocalStorage`，store 同时持有当前模式（`Mode`）和当前统计对象（`Stats | null`）。被包装函数在第一次 `await` 之前同步读一次 store，整个调用沿用这一次快照，和 Python 一样。
+
+模式是三个布尔标志 `read` / `write` / `exec`，默认全开。`getMode()` 返回副本，改副本不影响缓存；`Mode.with(patch)` 对应 `dataclasses.replace`。未命中且 `exec` 为假时抛 `CacheMissError`，不执行函数。包装选项 `writeOnly` 与模式叠加：读缓存的条件是 `mode.read && !writeOnly`。
+
+Python 的 `with` 上下文管理器在 TS 里是回调作用域：`cache.modeContext(mode, fn)`、`cache.noCache(fn)`、`cache.readOnly(fn)`、`cache.writeOnly(fn)`、`cache.statsContext(stats, fn)`，都返回 `Promise<Awaited<ReturnType(fn>>>`，内部是一次 `AsyncLocalStorage.run()`。每次调用新建一个 store 对象，作用域跟随 `fn` 的异步链——`fn` 里 `await` 的、以及 `fn` 里派生出去的异步工作（包括作用域结束后才完成的）都看到这个 store；`fn` 结算后调用方自己的上下文不变。作用域可以嵌套，最内层生效。
+
+便捷方法只翻转自己的标志、保留外层其余标志：`noCache` 关读写，`writeOnly` 关读，`readOnly` 关写并关执行。`readOnly` 未命中抛 `CacheMissError` 这一点与 Python 当前源码不同（Python 源码保留 `exec=True`，未命中会执行函数），与 Python 文档一致；Python 版正在按文档口径修复。
+
+`setMode(mode)` / `resetMode(token)` 是给不适合回调作用域的框架集成用的原始接口。`AsyncLocalStorage` 无法替换当前续体的 store，所以 `setMode` 是原地修改当前作用域的 store：在它的作用域内立刻生效，对共享同一作用域的并发分支也可见，直到 `resetMode`。回调作用域之外的调用共享 cache 的根作用域，在那里 `setMode` 等于改整个 cache 实例的默认模式。需要隔离时用回调作用域，不要在根作用域里用 `setMode`。`resetMode` 会校验 token 所属作用域，跨作用域抛 `Error`。
+
+`Stats` 的计数是 `count` / `read` / `write` / `exec` / `miss` / `hit` / `err`，口径与 Python 一致：
+
+| 计数 | 何时加一 |
+| --- | --- |
+| `count` | 每次调用被包装函数 |
+| `read` | 一次 get 成功完成（只有模式允许读时才会发起） |
+| `write` | 一次 put 成功完成 |
+| `hit` / `miss` | get 找到 / 没找到条目 |
+| `exec` | 用户函数成功返回 |
+| `err` | 后端错误，无论是否被 `ignoreBackendErrors` 吞掉 |
+
+被吞掉的读错误不计 `miss`，用户函数抛错不计 `exec`。没有激活统计对象时只多一次 store 读取，没有任何额外开销。`statsContext(fn)` 新建 `Stats` 并随结果一起返回 `{ stats, result }`；`statsContext(stats, fn)` 累计到已有对象上，嵌套时只有最内层的 `Stats` 被计数。
+
+公开导出放在主入口 `redis-func-cache`：`FuncCache`、`Mode`、`Stats`、`Policy`、`SingleKeying`、可配置的哈希类 `JsonHasher`（算法选 md5/sha1/sha256/sha512，摘要编码选 hex/base64）、`LruScripts`、`lruPolicy`、`jsonSerializer` 和异常类 `BaseCacheError`、`CacheMissError`。默认哈希是 JSON 参数加 SHA-256 十六进制，不移植 Python 的预设矩阵。适配器留在库内部，不对外暴露。
 
 ## Lua 和打包
 
