@@ -27,7 +27,10 @@ await 钩子即完整覆盖。
 
 > 2026-12-16 更新：第 1 项（Stats + 运行模式）与第 2 项（额外客户端适配器）已实现。第 2 项落地时
 > 额外加入了 Bun 内置 Redis 客户端，并给适配器契约加了 `binarySafe` 标记，细节见
-> `port-design.md` 的"客户端适配器"一节；第 3 项仍待办。
+> `port-design.md` 的"客户端适配器"一节。
+>
+> Item 3 is implemented with lazy resolution on
+> the next wrapped call that uses the cache default. The getter returns the last resolved instance.
 
 ## 决定二：剩余差距的认定与开发顺序
 

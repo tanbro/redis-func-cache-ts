@@ -138,8 +138,8 @@ propagate to the caller.
 
 ## Named serializers
 
-Instead of a custom object, `serializer` accepts a name in the places that take one —
-`FuncCache.create({ serializer })` and `wrap(..., { serializer })`. Custom serializers
+You can select a named format in `FuncCache.create({ serializer })`,
+`wrap(..., { serializer })`, or by assigning `cache.serializer = "superjson"`. Custom serializers
 remain welcome everywhere a serializer is taken, either as an object with
 `serialize`/`deserialize` methods or built from a function pair with `defineSerializer`.
 
@@ -153,8 +153,16 @@ remain welcome everywhere a serializer is taken, either as an object with
 
 Optional dependencies are declared as optional peer dependencies: nothing is pulled in unless
 you install it yourself, and the named format works once its package is present. Unknown names
-fail immediately (`create` before connecting, `wrap` synchronously); a known name whose package
+fail during creation or synchronously in `wrap` and on assignment. A known name whose package
 is missing fails with an install hint when the serializer is resolved.
+
+Assigning `"json"` or a custom serializer takes effect immediately. An optional format loads
+on the next wrapped call that uses the cache default. Until it loads successfully, reading
+`cache.serializer` returns the last resolved instance. Each call uses one serializer throughout,
+and a wrapper with its own serializer keeps using that override.
+
+Changing formats reuses the same cache keys. Purge entries written with the previous format
+or use a fresh prefix when changing to an incompatible format.
 
 ## Cache modes and statistics
 

@@ -32,6 +32,7 @@ import {
   SERIALIZER_NAMES,
   type Encoded,
   type Serializer,
+  type SerializerName,
   type SerializerSelection,
 } from "./serializers.ts";
 
@@ -215,6 +216,7 @@ export class FuncCache {
   private _ignoreBackendErrors = false;
   private _policy: Policy = lruTPolicy;
   private _serializer: Serializer = jsonSerializer;
+  private pendingSerializer?: SerializerName;
   /** Unvalidated by design — the type system is the contract (Python ADR 0005). */
   private _handler: Handler | undefined = undefined;
   /**
@@ -344,12 +346,32 @@ export class FuncCache {
     this._policy = value;
   }
 
+  /** The most recently resolved default. Optional formats resolve on first use. */
   get serializer(): Serializer {
     return this._serializer;
   }
 
-  set serializer(value: Serializer) {
-    this._serializer = validateSerializer(value);
+  set serializer(value: SerializerSelection) {
+    if (typeof value === "string" && value !== "json") {
+      if (!isSerializerName(value)) {
+        throw new TypeError(
+          `unknown serializer ${JSON.stringify(value)}, expected one of: ${SERIALIZER_NAMES.join(", ")}`,
+        );
+      }
+      this.pendingSerializer = value;
+      return;
+    }
+    this._serializer = value === "json" ? jsonSerializer : validateSerializer(value);
+    this.pendingSerializer = undefined;
+  }
+
+  private async resolveDefaultSerializer(name: SerializerName): Promise<Serializer> {
+    const serializer = await resolveSerializer(name);
+    if (this.pendingSerializer === name) {
+      this._serializer = serializer;
+      this.pendingSerializer = undefined;
+    }
+    return serializer;
   }
 
   get handler(): Handler | undefined {
@@ -410,8 +432,14 @@ export class FuncCache {
       const { mode } = scope;
       const stats = scope.stats;
       if (stats) stats.count++;
+      const pendingSerializer = cache.pendingSerializer;
       const effectiveSerializer =
-        serializerInstance ?? (serializerPromise ? await serializerPromise : cache.serializer);
+        serializerInstance ??
+        (serializerPromise
+          ? await serializerPromise
+          : pendingSerializer === undefined
+            ? cache.serializer
+            : await cache.resolveDefaultSerializer(pendingSerializer));
       const effectiveUpdateTtl = updateTtlOverride ?? cache.updateTtl;
       const handler = wrapHandler ?? cache.handler;
       const filteredArgs = applyExcludes(args, excludes);

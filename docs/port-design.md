@@ -100,6 +100,11 @@ const cache = new FuncCache({
 
 默认值沿用 Python：`prefix = "func-cache:"`、`maxsize = 1024`、`ttl = 3600`（秒）、`updateTtl = true`、`ignoreBackendErrors = false`、JSON 序列化、默认策略 `lruTPolicy`。这些字段实例上可读可改，每次调用读当前值。
 
+The `cache.serializer` setter accepts a `SerializerSelection`. Custom instances and `"json"`
+take effect immediately. Other names are validated on assignment and loaded when a wrapped call
+next uses the default. The getter returns the last resolved instance. Each invocation captures
+its own selection, and a pending load cannot overwrite a newer selection.
+
 `client` 和 `factory` 二选一。`factory` 返回客户端（可以是同步函数或 Promise；普通客户端、集群客户端或 pool 均可），每个被包装函数的一次调用开始时解析一次，读取和写入共用同一个适配器和客户端；`purge`、`vacuum`、`getSize` 每次调用解析一次。factory 应返回轻量客户端（例如一个在每条命令内部借还连接的 pool），不要在用户函数执行期间长期占住连接。
 
 ### 类方法装饰器

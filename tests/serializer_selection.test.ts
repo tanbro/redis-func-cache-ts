@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FakeAdapter, FakeNodeRedisClient } from "./_fake_adapter.ts";
 import { FuncCache } from "../src/cache.ts";
 import { lruPolicy } from "../src/policies/index.ts";
-import { resolveSerializer } from "../src/serializers.ts";
+import { jsonSerializer, resolveSerializer } from "../src/serializers.ts";
 
 function makeCache(
   adapter = new FakeAdapter(),
@@ -71,5 +71,44 @@ describe("named serializer selection", () => {
     const wrapped = cache.wrap("override", () => 42, { serializer: "msgpack" });
     await wrapped();
     expect(await wrapped()).toBe(42);
+  });
+
+  it("applies a named assignment to existing wrappers that use the default", async () => {
+    const cache = await makeCache();
+    const wrapped = cache.wrap("default", (id: number) => ({ id, date: new Date(0) }));
+    const overridden = cache.wrap("override", () => new Date(0), { serializer: jsonSerializer });
+
+    cache.serializer = "superjson";
+    expect(cache.serializer).toBe(jsonSerializer);
+    await overridden();
+    expect(cache.serializer).toBe(jsonSerializer);
+    await wrapped(1);
+    expect((await wrapped(1)).date).toEqual(new Date(0));
+    expect(cache.serializer).toBe(await resolveSerializer("superjson"));
+    expect(() => (cache.serializer = "yaml" as never)).toThrow(TypeError);
+    expect(cache.serializer).toBe(await resolveSerializer("superjson"));
+
+    cache.serializer = "json";
+    expect(cache.serializer).toBe(jsonSerializer);
+    await wrapped(2);
+    expect((await wrapped(2)).date).toBe(new Date(0).toISOString());
+  });
+
+  it("keeps a newer assignment when an in-flight call resolves an older name", async () => {
+    const cache = await makeCache();
+    const wrapped = cache.wrap("concurrent", (id: number) => ({ id, date: new Date(0) }));
+
+    cache.serializer = "superjson";
+    const inFlight = wrapped(1);
+    cache.serializer = jsonSerializer;
+    const first = await inFlight;
+
+    expect(cache.serializer).toBe(jsonSerializer);
+    await wrapped(2);
+    expect((await wrapped(2)).date).toBe(new Date(0).toISOString());
+    cache.serializer = "superjson";
+    const cached = await wrapped(1);
+    expect(cached).not.toBe(first);
+    expect(cached.date).toEqual(new Date(0));
   });
 });
