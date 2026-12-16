@@ -7,7 +7,7 @@
  * in the options object is JSON-encoded for the policy that names it.
  */
 
-import { resolveAdapter, type Client, type ClientFamily } from "./adapters/create.ts";
+import { createAdapter, type Client, type ClientFamily } from "./adapters/create.ts";
 import type { AsyncAdapter } from "./adapters/index.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "./constants.ts";
 import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
@@ -182,7 +182,7 @@ export class FuncCache {
   static async create(options: FuncCacheOptions): Promise<FuncCache> {
     const adapter =
       options.client !== undefined && options.client !== null
-        ? await resolveAdapter(options.client, options.family)
+        ? await createAdapter(options.client, options.family)
         : null;
     if (typeof options.serializer === "string") {
       if (!isSerializerName(options.serializer)) {
@@ -197,9 +197,9 @@ export class FuncCache {
     return new FuncCache(options, adapter);
   }
 
-  private async resolveAdapter(): Promise<AsyncAdapter> {
+  private async createAdapter(): Promise<AsyncAdapter> {
     if (this.#adapter !== null) return this.#adapter;
-    return resolveAdapter(await this.#factory!(), this.#family);
+    return createAdapter(await this.#factory!(), this.#family);
   }
 
   get prefix(): string {
@@ -326,7 +326,7 @@ export class FuncCache {
         func: fn,
         args: filteredArgs,
       };
-      const adapter = await cache.resolveAdapter();
+      const adapter = await cache.createAdapter();
 
       if (!writeOnly) {
         encodeOptions(policyOptions);
@@ -452,18 +452,18 @@ export class FuncCache {
 
   async purge(batchSize = 500): Promise<number> {
     validatePositiveInt("batchSize", batchSize);
-    const adapter = await this.resolveAdapter();
+    const adapter = await this.createAdapter();
     return this.policy.purge(adapter, this.prefix, batchSize);
   }
 
   async vacuum(batchSize = 500): Promise<number> {
     validatePositiveInt("batchSize", batchSize);
-    const adapter = await this.resolveAdapter();
+    const adapter = await this.createAdapter();
     return this.policy.vacuum(adapter, this.prefix, batchSize);
   }
 
   async getSize(): Promise<number> {
-    const adapter = await this.resolveAdapter();
+    const adapter = await this.createAdapter();
     return this.policy.getSize(adapter, this.prefix);
   }
 }

@@ -10,7 +10,7 @@
  * objects do not expose stable exported classes.
  *
  * The core never imports a client package at module scope — imports happen
- * only here, lazily, on the first `resolveAdapter` call. All supported
+ * only here, lazily, on the first `createAdapter` call. All supported
  * client packages must be declared as OPTIONAL peerDependencies so npm does
  * not force-install them.
  */
@@ -99,10 +99,7 @@ function unsupportedError(client: unknown, installed: string[]): TypeError {
  * @param family - explicit family, skipping detection; still verified by the
  *   family's probe so a mismatched client fails loudly instead of silently.
  */
-export async function resolveAdapter(
-  client: unknown,
-  family?: ClientFamily,
-): Promise<AsyncAdapter> {
+export async function createAdapter(client: unknown, family?: ClientFamily): Promise<AsyncAdapter> {
   if (family !== undefined) {
     const spec = await specFor(family);
     const installed = await loadModule(spec.specifier);
