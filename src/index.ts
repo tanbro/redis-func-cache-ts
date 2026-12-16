@@ -13,6 +13,7 @@ export {
   MAX_FINGERPRINT_HASH_ENTRIES,
 } from "./constants.ts";
 export { BaseCacheError, CacheMissError } from "./exceptions.ts";
+export { BaseHandler, type Handler, type HandlerContext, type MaybePromise } from "./handler.ts";
 export {
   JsonHasher,
   applyExcludes,

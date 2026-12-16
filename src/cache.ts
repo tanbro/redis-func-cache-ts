@@ -12,9 +12,10 @@ import type { AsyncAdapter } from "./adapters/index.ts";
 import { DEFAULT_MAXSIZE, DEFAULT_PREFIX, DEFAULT_TTL } from "./constants.ts";
 import { applyExcludes, validateExcludes, type Excludes } from "./hashing.ts";
 import { validateKeyFragment } from "./keying.ts";
+import type { Handler, HandlerContext } from "./handler.ts";
 import { Policy, lruTPolicy, type Located } from "./policies/index.ts";
 import { encodeOptions, type OptionsMap } from "./scripts.ts";
-import { jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
+import { encodedToBytes, jsonSerializer, type Encoded, type Serializer } from "./serializers.ts";
 
 export type ClientFactory = () => Client | Promise<Client>;
 
@@ -29,6 +30,7 @@ export interface FuncCacheOptions {
   updateTtl?: boolean;
   policy?: Policy;
   serializer?: Serializer;
+  handler?: Handler;
   ignoreBackendErrors?: boolean;
 }
 
@@ -38,6 +40,8 @@ export interface WrapOptions {
   ttl?: number;
   updateTtl?: boolean;
   writeOnly?: boolean;
+  /** Per-function handler overriding the cache-level one. */
+  handler?: Handler;
   [option: string]: unknown;
 }
 
@@ -46,7 +50,14 @@ export type WrappedFunction<F extends (...args: any[]) => any> = (
   ...args: Parameters<F>
 ) => Promise<Awaited<ReturnType<F>>>;
 
-const RESERVED_OPTION_KEYS = new Set(["serializer", "excludes", "ttl", "updateTtl", "writeOnly"]);
+const RESERVED_OPTION_KEYS = new Set([
+  "serializer",
+  "excludes",
+  "ttl",
+  "updateTtl",
+  "writeOnly",
+  "handler",
+]);
 
 function validatePositiveInt(kind: string, value: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -111,6 +122,8 @@ export class FuncCache {
   private _ignoreBackendErrors = false;
   private _policy: Policy = lruTPolicy;
   private _serializer: Serializer = jsonSerializer;
+  /** Unvalidated by design — the type system is the contract (Python ADR 0005). */
+  private _handler: Handler | undefined = undefined;
 
   private constructor(options: FuncCacheOptions, adapter: AsyncAdapter | null) {
     if (options === null || typeof options !== "object") {
@@ -138,6 +151,7 @@ export class FuncCache {
     if (options.updateTtl !== undefined) this.updateTtl = options.updateTtl;
     if (options.policy !== undefined) this.policy = options.policy;
     if (options.serializer !== undefined) this.serializer = options.serializer;
+    if (options.handler !== undefined) this.handler = options.handler;
     if (options.ignoreBackendErrors !== undefined) {
       this.ignoreBackendErrors = options.ignoreBackendErrors;
     }
@@ -222,6 +236,14 @@ export class FuncCache {
     this._serializer = validateSerializer(value);
   }
 
+  get handler(): Handler | undefined {
+    return this._handler;
+  }
+
+  set handler(value: Handler | undefined) {
+    this._handler = value;
+  }
+
   wrap<F extends (...args: any[]) => any>(
     name: string,
     fn: F,
@@ -242,6 +264,7 @@ export class FuncCache {
 
     const excludes = options.excludes;
     const serializer = options.serializer;
+    const wrapHandler = options.handler;
     const updateTtlOverride = options.updateTtl;
     const writeOnly = options.writeOnly ?? false;
     const policyOptions = collectPolicyOptions(options);
@@ -253,8 +276,15 @@ export class FuncCache {
     ): Promise<Awaited<ReturnType<F>>> {
       const effectiveSerializer = serializer ?? cache.serializer;
       const effectiveUpdateTtl = updateTtlOverride ?? cache.updateTtl;
+      const handler = wrapHandler ?? cache.handler;
       const filteredArgs = applyExcludes(args, excludes);
       const located = cache.policy.locate(cache.prefix, name, filteredArgs);
+      const ctx: HandlerContext = {
+        keys: located.keys,
+        hashValue: located.hashValue,
+        func: fn,
+        args: filteredArgs,
+      };
       const adapter = await cache.resolveAdapter();
 
       if (!writeOnly) {
@@ -268,12 +298,32 @@ export class FuncCache {
           policyOptions,
         );
         if (hit !== null) {
-          return effectiveSerializer.deserialize(hit) as Awaited<ReturnType<F>>;
+          if (handler === undefined) {
+            return effectiveSerializer.deserialize(hit) as Awaited<ReturnType<F>>;
+          }
+          const [handled, value] = await handler.beforeDeserialize(hit, ctx);
+          if (handled) {
+            return value as Awaited<ReturnType<F>>;
+          }
+          const bytes = typeof value === "string" ? encodedToBytes(value) : (value as Uint8Array);
+          const deserialized = effectiveSerializer.deserialize(bytes);
+          return (await handler.afterDeserialize(deserialized, ctx)) as Awaited<ReturnType<F>>;
         }
       }
 
       const result = (await Reflect.apply(fn, this, args)) as Awaited<ReturnType<F>>;
-      const encoded = effectiveSerializer.serialize(result);
+      let encoded: Encoded;
+      if (handler === undefined) {
+        encoded = effectiveSerializer.serialize(result);
+      } else {
+        const [handled, value] = await handler.beforeSerialize(result, ctx);
+        if (handled) {
+          encoded = value as Encoded;
+        } else {
+          encoded = effectiveSerializer.serialize(value);
+          encoded = await handler.afterSerialize(encoded, ctx);
+        }
+      }
       encodeOptions(policyOptions);
       cache.policy.scripts.calcExtArgs(policyOptions);
       await cache.writeOne(
