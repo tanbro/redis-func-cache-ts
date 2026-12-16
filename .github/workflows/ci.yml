@@ -60,12 +60,15 @@ jobs:
         run: |
           package_dir="$(mktemp -d)"
           npm run build
-          package="$(npm pack --ignore-scripts --pack-destination "$package_dir")"
-          npm exec -- publint run "$package_dir/$package"
-          npm exec -- attw "$package_dir/$package" --profile esm-only
+          npm pack --ignore-scripts --pack-destination "$package_dir"
+          archives=("$package_dir"/*.tgz)
+          test "${#archives[@]}" -eq 1 && test -f "${archives[0]}" || exit 1
+          package="${archives[0]}"
+          npm exec -- publint run "$package"
+          npm exec -- attw "$package" --profile esm-only
           cd "$package_dir"
           echo '{"private":true}' > package.json
-          npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund "./$package"
+          npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund "$package"
           cat > smoke.mjs <<'EOF'
           import assert from "node:assert/strict";
           import { FuncCache } from "redis-func-cache";
