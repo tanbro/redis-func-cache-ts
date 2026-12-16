@@ -124,10 +124,12 @@ export class FuncCache {
     if (!hasClient && !hasFactory) {
       throw new TypeError("client or factory is required");
     }
-    if (typeof options.factory !== "function") {
-      throw new TypeError("factory must be a function");
+    if (hasFactory) {
+      if (typeof options.factory !== "function") {
+        throw new TypeError("factory must be a function");
+      }
+      this.#factory = options.factory;
     }
-    this.#factory = options.factory;
     if (options.family !== undefined) this.#family = options.family;
     this.#adapter = adapter;
     if (options.prefix !== undefined) this.prefix = options.prefix;
