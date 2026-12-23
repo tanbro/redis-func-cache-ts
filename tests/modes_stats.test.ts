@@ -15,9 +15,9 @@ function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => voi
 describe("Mode and Stats values", () => {
   it("defaults every flag to true and replaces flags via with()", () => {
     const mode = new Mode();
-    expect(mode).toEqual({ read: true, write: true, exec: true });
+    expect(mode).toEqual({ read: true, write: true, execute: true });
     const patched = mode.with({ write: false });
-    expect(patched).toEqual({ read: true, write: false, exec: true });
+    expect(patched).toEqual({ read: true, write: false, execute: true });
     expect(mode.write).toBe(true);
   });
 
@@ -44,11 +44,11 @@ describe("cache modes", () => {
     return { adapter, cache, fn, wrapped };
   }
 
-  it("getMode returns a copy that cannot affect the cache", async () => {
+  it("mode getter returns a copy that cannot affect the cache", async () => {
     const { cache, fn, wrapped } = await setup();
-    const mode = cache.getMode();
+    const mode = cache.mode;
     mode.read = false;
-    expect(cache.getMode().read).toBe(true);
+    expect(cache.mode.read).toBe(true);
     await wrapped("a");
     await wrapped("a");
     expect(fn).toHaveBeenCalledTimes(1);
@@ -77,28 +77,28 @@ describe("cache modes", () => {
     await wrapped("a");
     fn.mockClear();
     expect(await cache.readOnly(() => wrapped("a"))).toBe("result:a");
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
     await expect(cache.readOnly(() => wrapped("b"))).rejects.toBeInstanceOf(CacheMissError);
     expect(fn).not.toHaveBeenCalled();
   });
 
   it("modeContext installs an explicit mode and restores the previous one", async () => {
     const { cache, fn, wrapped } = await setup();
-    const maintenance = cache.getMode();
+    const maintenance = cache.mode;
     maintenance.write = false; // e.g. a job that must not repopulate the cache
     await cache.modeContext(maintenance, async () => {
-      expect(cache.getMode()).toEqual({ read: true, write: false, exec: true });
+      expect(cache.mode).toEqual({ read: true, write: false, execute: true });
       await wrapped("a"); // executed, result not stored
     });
     expect(fn).toHaveBeenCalledTimes(1);
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
     await expect(cache.readOnly(() => wrapped("a"))).rejects.toBeInstanceOf(CacheMissError);
   });
 
   it("restores the mode when the scoped function rejects", async () => {
     const { cache } = await setup();
     await expect(cache.noCache(() => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
   });
 
   it("nests: the innermost mode wins and each layer restores its own", async () => {
@@ -106,21 +106,21 @@ describe("cache modes", () => {
     await wrapped("a");
     await cache.readOnly(() =>
       cache.writeOnly(async () => {
-        expect(cache.getMode()).toEqual({ read: false, write: true, exec: false });
+        expect(cache.mode).toEqual({ read: false, write: true, execute: false });
         await cache.readOnly(async () => {
-          expect(cache.getMode()).toEqual({ read: true, write: false, exec: false });
+          expect(cache.mode).toEqual({ read: true, write: false, execute: false });
           expect(await wrapped("a")).toBe("result:a");
         });
-        expect(cache.getMode()).toEqual({ read: false, write: true, exec: false });
+        expect(cache.mode).toEqual({ read: false, write: true, execute: false });
       }),
     );
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
   });
 
-  it("noCache and writeOnly keep the exec flag of the enclosing mode", async () => {
+  it("noCache and writeOnly keep the execute flag of the enclosing mode", async () => {
     const { cache, fn, wrapped } = await setup();
     await wrapped("a");
-    await cache.modeContext(new Mode({ exec: false }), async () => {
+    await cache.modeContext(new Mode({ execute: false }), async () => {
       await expect(cache.noCache(() => wrapped("a"))).rejects.toBeInstanceOf(CacheMissError);
       await expect(cache.writeOnly(() => wrapped("a"))).rejects.toBeInstanceOf(CacheMissError);
     });
@@ -141,19 +141,19 @@ describe("cache modes", () => {
     const { cache, wrapped } = await setup();
     let foreign: ModeToken | undefined;
     await cache.noCache(async () => {
-      expect(cache.getMode().read).toBe(false);
+      expect(cache.mode.read).toBe(false);
       foreign = cache.setMode(new Mode());
       // setMode replaces the whole mode of the scope it runs in.
-      expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+      expect(cache.mode).toEqual({ read: true, write: true, execute: true });
     });
     // The enclosing scope's mode is untouched by the inner scope's setMode.
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
     expect(() => cache.resetMode(foreign!)).toThrow(Error);
 
     const token = cache.setMode(new Mode({ write: false }));
     await wrapped("a");
     cache.resetMode(token);
-    expect(cache.getMode()).toEqual({ read: true, write: true, exec: true });
+    expect(cache.mode).toEqual({ read: true, write: true, execute: true });
     await expect(cache.readOnly(() => wrapped("a"))).rejects.toBeInstanceOf(CacheMissError);
   });
 

@@ -48,17 +48,17 @@ export class Mode {
   /** Allow writing to the cache backend. */
   write: boolean;
   /** Allow executing the user function (on a miss, or when reading is off). */
-  exec: boolean;
+  execute: boolean;
 
   constructor(init: Partial<Mode> = {}) {
     this.read = validateBoolean("mode.read", init.read ?? true);
     this.write = validateBoolean("mode.write", init.write ?? true);
-    this.exec = validateBoolean("mode.exec", init.exec ?? true);
+    this.execute = validateBoolean("mode.execute", init.execute ?? true);
   }
 
   /** A copy with the given flags replaced (Python `dataclasses.replace`). */
   with(patch: Partial<Mode>): Mode {
-    return new Mode({ read: this.read, write: this.write, exec: this.exec, ...patch });
+    return new Mode({ read: this.read, write: this.write, execute: this.execute, ...patch });
   }
 }
 
@@ -478,7 +478,7 @@ export class FuncCache {
         }
       }
 
-      if (!mode.exec) {
+      if (!mode.execute) {
         throw new CacheMissError("The cache does not hit and function will not execute");
       }
       const result = (await Reflect.apply(fn, this, args)) as Awaited<ReturnType<F>>;
@@ -599,8 +599,16 @@ export class FuncCache {
   // --- Mode control (Python `get_mode` / `set_mode` / `reset_mode` /
   // `mode_context` / `no_cache` / `read_only` / `write_only`) ---
 
-  /** A copy of the mode active in the current async context. */
-  getMode(): Mode {
+  /**
+   * The mode active in the current async context, as a copy.
+   *
+   * Port of Python's `mode` property (a `ContextVar` read, version 2.0).
+   * Each async scope reads its own value — the same `cache.mode` can differ
+   * between concurrent branches, and the returned copy can be edited freely
+   * without affecting the cache. To activate a mode, pass it (or a `with()`
+   * patch of it) to {@link FuncCache.modeContext} or {@link FuncCache.setMode}.
+   */
+  get mode(): Mode {
     return this.#currentScope().mode.with({});
   }
 
@@ -647,7 +655,7 @@ export class FuncCache {
 
   /** Run `fn` with cache reads and writes disabled; the function always executes. */
   noCache<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
-    return this.modeContext(this.getMode().with({ read: false, write: false }), fn);
+    return this.modeContext(this.mode.with({ read: false, write: false }), fn);
   }
 
   /**
@@ -656,12 +664,12 @@ export class FuncCache {
    * consistency checks and warmup validation ("this key must be cached").
    */
   readOnly<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
-    return this.modeContext(this.getMode().with({ read: true, write: false, exec: false }), fn);
+    return this.modeContext(this.mode.with({ read: true, write: false, execute: false }), fn);
   }
 
   /** Run `fn` bypassing cache reads but still writing the result. */
   writeOnly<F extends (...args: any[]) => any>(fn: F): Promise<Awaited<ReturnType<F>>> {
-    return this.modeContext(this.getMode().with({ read: false, write: true }), fn);
+    return this.modeContext(this.mode.with({ read: false, write: true }), fn);
   }
 
   // --- Statistics (Python `stats_context`) ---

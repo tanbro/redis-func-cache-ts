@@ -206,7 +206,7 @@ write off. For any other combination use an explicit `Mode`:
 import { Mode, Stats } from "redis-func-cache";
 
 // A maintenance job that may read but must never repopulate the cache.
-const maintenance = cache.getMode(); // a copy — editing it changes nothing yet
+const maintenance = cache.mode; // a copy — editing it changes nothing yet
 maintenance.write = false;
 await cache.modeContext(maintenance, () => getProduct("p-1"));
 
@@ -224,7 +224,7 @@ Scopes are carried by `node:async_hooks` and follow the async chain of the callb
 work it spawns that outlives it; scopes nest and the innermost wins. `readOnly` rejecting on a
 miss differs from the current Python source (which executes the function) and matches the
 Python documentation. For framework integrations where a callback does not fit,
-`getMode()` / `setMode(mode)` / `resetMode(token)` exist, but `setMode` edits the current scope
+`cache.mode` (a getter) / `setMode(mode)` / `resetMode(token)` exist, but `setMode` edits the current scope
 in place — visible to everything sharing it, and outside every scope that is the whole cache
 instance — so prefer the callback scopes when isolation matters.
 
